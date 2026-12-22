@@ -1,11 +1,14 @@
-# tests/generators/test_random_generator.py
+# tests/generators/test_unit_cell_generator.py
+# UnitCellGenerator with random sites and sampled shapes.
 
 import pytest
 import torch
 
 from metashapes.lattice.basis import Lattice
 from metashapes.lattice.unit_cell import UnitCell
-from metashapes.generators.random import RandomUnitCellGenerator, RandomGeneratorConfig
+from metashapes.generators import (
+    RandomSites, SamplerConfig, SamplerSource, UnitCellConfig, UnitCellGenerator,
+)
 from metashapes.generators.report import GenerationBatchResult
 from metashapes.generators.validator import UnitCellValidator, DefaultUnitCellValidator
 from metashapes.shape.boolean import Union
@@ -23,18 +26,26 @@ from metashapes.adapters.yaml import (
 # helpers
 # ---------------------------------------------------------------------------
 
-def _gen(target_count=1, seed=42, allowed_shapes=("Rectangle",),
-         fixed_num_shapes=1, lattice=None, **kwargs):
-    config = RandomGeneratorConfig(
-        target_count=target_count,
-        seed=seed,
-        allowed_shapes=allowed_shapes,
-        fixed_num_shapes=fixed_num_shapes,
-        **kwargs,
-    )
-    if lattice is None:
-        lattice = Lattice.rectangular(3.0, 3.0)
-    return RandomUnitCellGenerator(config).generate(lattice)
+_SAMPLER_FIELDS = set(SamplerConfig.__dataclass_fields__)
+
+
+def _make(validator=None, target_count=1, seed=42, allowed_shapes=("Rectangle",),
+          min_gap=0.0, **kwargs):
+    """Random generator; sampler fields and cell fields are told apart by
+    name, and size limits go to both."""
+    if "num_shapes_range" not in kwargs:
+        kwargs.setdefault("target_num_shapes", 1)
+    sampler = {k: v for k, v in kwargs.items() if k in _SAMPLER_FIELDS}
+    cell = {k: v for k, v in kwargs.items() if k in UnitCellConfig.__dataclass_fields__}
+    assert set(sampler) | set(cell) == set(kwargs)
+    source = SamplerSource(SamplerConfig(allowed_shapes=allowed_shapes, **sampler),
+                           allow_infinite=True)
+    config = UnitCellConfig(target_count=target_count, seed=seed, min_gap=min_gap, **cell)
+    return UnitCellGenerator(config, RandomSites(), source, validator=validator)
+
+
+def _gen(lattice=None, **kwargs):
+    return _make(**kwargs).generate(lattice or Lattice.rectangular(3.0, 3.0))
 
 
 def _sdf_grid(cell):
@@ -82,11 +93,11 @@ class TestBasicGeneration:
         assert any_diff
 
     def test_no_validator_generates_all(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=3, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        result = RandomUnitCellGenerator(config, validator=None).generate(
+        result = gen.generate(
             Lattice.rectangular(3.0, 3.0)
         )
         assert result.report.generated == 3
@@ -122,7 +133,7 @@ class TestShapeTypes:
         result = _gen(
             target_count=1,
             allowed_shapes=(shape_name,),
-            fixed_num_shapes=1,
+            target_num_shapes=1,
             seed=42,
         )
         assert result.report.generated == 1
@@ -130,7 +141,7 @@ class TestShapeTypes:
         assert not geom.is_empty
 
     def test_all_shapes_allowed_when_empty_tuple(self):
-        result = _gen(target_count=1, allowed_shapes=(), fixed_num_shapes=1)
+        result = _gen(target_count=1, allowed_shapes=(), target_num_shapes=1)
         assert result.report.generated == 1
 
     def test_shape_weights_exclude_zero_weight(self):
@@ -139,12 +150,12 @@ class TestShapeTypes:
             target_count=5,
             allowed_shapes=("Rectangle", "Ellipse"),
             shape_weights={"Rectangle": 1.0, "Ellipse": 0.0},
-            fixed_num_shapes=1,
+            target_num_shapes=1,
             seed=42,
         )
         assert result.report.generated == 5
         for cell in result.unit_cells:
-            assert isinstance(cell.scene, Rectangle)
+            assert isinstance(cell.scene.shape, Rectangle)
 
 
 # ---------------------------------------------------------------------------
@@ -153,25 +164,25 @@ class TestShapeTypes:
 
 class TestShapeCount:
     def test_fixed_one_shape_is_not_union(self):
-        result = _gen(target_count=1, fixed_num_shapes=1)
+        result = _gen(target_count=1, target_num_shapes=1)
         assert not isinstance(result.unit_cells[0].scene, Union)
 
     def test_fixed_two_shapes_is_union(self):
-        result = _gen(target_count=1, fixed_num_shapes=2)
+        result = _gen(target_count=1, target_num_shapes=2)
         assert isinstance(result.unit_cells[0].scene, Union)
 
     def test_fixed_three_shapes_generates(self):
-        result = _gen(target_count=1, fixed_num_shapes=3)
+        result = _gen(target_count=1, target_num_shapes=3)
         assert result.report.generated == 1
         assert isinstance(result.unit_cells[0].scene, Union)
 
     def test_shape_count_range_generates(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=3, seed=42,
             allowed_shapes=("Rectangle",),
-            min_num_shapes=2, max_num_shapes=3,
+            num_shapes_range=(2, 3),
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.rectangular(3.0, 3.0))
+        result = gen.generate(Lattice.rectangular(3.0, 3.0))
         assert result.report.generated == 3
 
 
@@ -181,7 +192,7 @@ class TestShapeCount:
 
 class TestConstraints:
     def test_min_gap_positive_generates(self):
-        result = _gen(target_count=2, fixed_num_shapes=1, min_gap=0.05, seed=1)
+        result = _gen(target_count=2, target_num_shapes=1, min_gap=0.05, seed=1)
         assert result.report.generated == 2
 
     def test_min_shape_size_respected(self):
@@ -216,24 +227,24 @@ class TestLatticeVariants:
         assert not geom.is_empty
 
     def test_fixed_lattice_lx_overrides_lattice(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=1, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
             fixed_lattice_Lx=4.0, fixed_lattice_Ly=4.0,
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.rectangular(1.0, 1.0))
+        result = gen.generate(Lattice.rectangular(1.0, 1.0))
         assert result.report.generated == 1
         cell = result.unit_cells[0]
         assert float(cell.lattice.a1.norm()) == pytest.approx(4.0, abs=0.01)
         assert float(cell.lattice.a2.norm()) == pytest.approx(4.0, abs=0.01)
 
     def test_lattice_lx_range_produces_varied_sizes(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=5, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
             lattice_Lx_range=(2.0, 4.0), lattice_Ly_range=(2.0, 4.0),
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.rectangular(1.0, 1.0))
+        result = gen.generate(Lattice.rectangular(1.0, 1.0))
         assert result.report.generated == 5
         for cell in result.unit_cells:
             lx = float(cell.lattice.a1.norm())
@@ -242,11 +253,11 @@ class TestLatticeVariants:
             assert 2.0 - 1e-6 <= ly <= 4.0 + 1e-6
 
     def test_hexagonal_lattice_generates_cells(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=5, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.hexagonal(1.0))
+        result = gen.generate(Lattice.hexagonal(1.0))
         assert result.report.generated == 5
         for cell in result.unit_cells:
             assert cell.lattice.a1.norm().item() == pytest.approx(
@@ -254,24 +265,24 @@ class TestLatticeVariants:
             )
 
     def test_fixed_lattice_L_uniform_scaling(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=3, seed=0,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
             fixed_lattice_L=2.0,
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.hexagonal(1.0))
+        result = gen.generate(Lattice.hexagonal(1.0))
         assert result.report.generated == 3
         for cell in result.unit_cells:
             assert cell.lattice.a1.norm().item() == pytest.approx(2.0, abs=1e-5)
             assert cell.lattice.a2.norm().item() == pytest.approx(2.0, abs=1e-5)
 
     def test_lattice_L_range_uniform_scaling(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=5, seed=7,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
             lattice_L_range=(1.0, 3.0),
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.hexagonal(1.0))
+        result = gen.generate(Lattice.hexagonal(1.0))
         assert result.report.generated == 5
         for cell in result.unit_cells:
             n1 = cell.lattice.a1.norm().item()
@@ -281,13 +292,13 @@ class TestLatticeVariants:
 
     def test_lattice_L_takes_priority_over_lx_ly(self):
         # lattice_L_range takes priority; Lx_range is ignored
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=3, seed=1,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
             fixed_lattice_L=2.0,
             lattice_Lx_range=(5.0, 6.0),  # should be ignored
         )
-        result = RandomUnitCellGenerator(config).generate(Lattice.hexagonal(1.0))
+        result = gen.generate(Lattice.hexagonal(1.0))
         for cell in result.unit_cells:
             assert cell.lattice.a1.norm().item() == pytest.approx(2.0, abs=1e-5)
 
@@ -325,7 +336,7 @@ class TestReport:
 
     def test_report_metadata_generator_name(self):
         result = _gen(target_count=1)
-        assert result.report.metadata["generator"] == "RandomUnitCellGenerator"
+        assert result.report.metadata["generator"] == "UnitCellGenerator"
 
     def test_report_metadata_lattice_vectors(self):
         result = _gen(target_count=1, lattice=Lattice.rectangular(3.0, 3.0))
@@ -333,11 +344,12 @@ class TestReport:
         assert "a1" in lmeta and "a2" in lmeta
 
     def test_failure_reasons_from_custom_validator(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
+            validator=_AlwaysFailValidator(),
             target_count=3, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        result = RandomUnitCellGenerator(config, validator=_AlwaysFailValidator()).generate(
+        result = gen.generate(
             Lattice.rectangular(3.0, 3.0)
         )
         assert result.report.generated == 0
@@ -350,11 +362,12 @@ class TestReport:
 
 class TestValidator:
     def test_custom_validator_rejects_all(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
+            validator=_AlwaysFailValidator(),
             target_count=3, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        result = RandomUnitCellGenerator(config, validator=_AlwaysFailValidator()).generate(
+        result = gen.generate(
             Lattice.rectangular(3.0, 3.0)
         )
         assert result.report.generated == 0
@@ -362,11 +375,12 @@ class TestValidator:
         assert result.report.failure_reasons.get("always_fails", 0) > 0
 
     def test_default_validator_accepts_normal_cells(self):
-        config = RandomGeneratorConfig(
+        gen = _make(
+            validator=DefaultUnitCellValidator(),
             target_count=3, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        result = RandomUnitCellGenerator(config, validator=DefaultUnitCellValidator()).generate(
+        result = gen.generate(
             Lattice.rectangular(3.0, 3.0)
         )
         assert result.report.generated == 3
@@ -379,11 +393,10 @@ class TestValidator:
 class TestMergeBatchResults:
     def test_merge_two_results_cell_count(self):
         lattice = Lattice.rectangular(3.0, 3.0)
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=2, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        gen = RandomUnitCellGenerator(config)
         r1 = gen.generate(lattice)
         r2 = gen.generate(lattice)
         merged = GenerationBatchResult.merge(r1, r2)
@@ -391,11 +404,10 @@ class TestMergeBatchResults:
 
     def test_merge_sums_generated_counter(self):
         lattice = Lattice.rectangular(3.0, 3.0)
-        config = RandomGeneratorConfig(
+        gen = _make(
             target_count=2, seed=42,
-            allowed_shapes=("Rectangle",), fixed_num_shapes=1,
+            allowed_shapes=("Rectangle",), target_num_shapes=1,
         )
-        gen = RandomUnitCellGenerator(config)
         r1 = gen.generate(lattice)
         r2 = gen.generate(lattice)
         merged = GenerationBatchResult.merge(r1, r2)
@@ -442,11 +454,11 @@ class TestYAMLSaving:
         save_batch_result(path, result)
         loaded = load_batch_result(path)
         meta = loaded.report.metadata
-        assert meta["generator"] == "RandomUnitCellGenerator"
+        assert meta["generator"] == "UnitCellGenerator"
         assert "a1" in meta["lattice"]
 
     def test_complex_shapes_survive_yaml_round_trip(self, tmp_path):
-        result = _gen(target_count=2, fixed_num_shapes=2, seed=10)
+        result = _gen(target_count=2, target_num_shapes=2, seed=10)
         path = tmp_path / "complex.yaml"
         save_batch_result(path, result)
         loaded = load_batch_result(path)
@@ -455,7 +467,7 @@ class TestYAMLSaving:
 
     def test_mixed_shape_types_survive_yaml_round_trip(self, tmp_path):
         result = _gen(target_count=2, allowed_shapes=("Rectangle", "Ellipse"),
-                      fixed_num_shapes=1, seed=5)
+                      target_num_shapes=1, seed=5)
         path = tmp_path / "mixed.yaml"
         save_batch_result(path, result)
         loaded = load_batch_result(path)

@@ -13,7 +13,7 @@ import torch
 
 from metashapes.adapters.shapely import shape_to_shapely
 from metashapes.adapters.shapely.helpers import arc_quad_segs, tolerance_scope
-from metashapes.generators import GeneratorConfig
+from metashapes.generators import SamplerConfig
 from metashapes.generators.registry import SHAPE_SAMPLER_REGISTRY
 from metashapes.lattice import Lattice
 from metashapes.shape import Ellipse, Rectangle, Scale, Translate
@@ -50,7 +50,7 @@ def _n_vertices(geom):
 def _samples(name, n=15, seed=0):
     rng = random.Random(seed)
     lat = Lattice.rectangular(1000.0, 1000.0)
-    cfg = GeneratorConfig(allowed_shapes=(name,), min_feature_size=20, min_shape_size=60)
+    cfg = SamplerConfig(allowed_shapes=(name,), min_feature_size=20, min_shape_size=60)
     return [SHAPE_SAMPLER_REGISTRY[name].sample(rng, lat, cfg).to(torch.float64) for _ in range(n)]
 
 

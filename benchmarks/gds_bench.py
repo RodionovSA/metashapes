@@ -17,7 +17,7 @@ import tempfile
 import time
 
 from metashapes import Lattice
-from metashapes.generators import GeneratorConfig
+from metashapes.generators import SamplerConfig
 from metashapes.gds import GDSAssembly
 from metashapes.lattice.unit_cell import UnitCell
 from metashapes.layout import Layout, SamplerSource
@@ -35,8 +35,8 @@ def _grid_sites(n, pitch):
 
 
 def unique_layout(n, pitch=400.0, seed=0):
-    src = SamplerSource(GeneratorConfig(allowed_shapes=SHAPES, min_feature_size=30,
-                                        min_shape_size=50), atom_box=(300.0, 300.0))
+    src = SamplerSource(SamplerConfig(allowed_shapes=SHAPES, min_feature_size=30,
+                                      min_shape_size=50), atom_box=(300.0, 300.0))
     rng = random.Random(seed)
     sites, half = _grid_sites(n, pitch)
     atoms = []
@@ -50,8 +50,8 @@ def unique_layout(n, pitch=400.0, seed=0):
 
 
 def dedup_layout(n, kinds=20, pitch=400.0, seed=0):
-    src = SamplerSource(GeneratorConfig(allowed_shapes=SHAPES, min_feature_size=30,
-                                        min_shape_size=50), atom_box=(300.0, 300.0))
+    src = SamplerSource(SamplerConfig(allowed_shapes=SHAPES, min_feature_size=30,
+                                      min_shape_size=50), atom_box=(300.0, 300.0))
     rng = random.Random(seed)
     lib = []
     while len(lib) < kinds:

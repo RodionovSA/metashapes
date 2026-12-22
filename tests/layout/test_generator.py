@@ -9,7 +9,7 @@ import torch
 
 from metashapes import Lattice
 from metashapes.adapters.shapely import shape_to_shapely
-from metashapes.generators import GeneratorConfig
+from metashapes.generators import SamplerConfig
 from metashapes.layout import (
     ExplicitSites, GeometryHash, LatticeSites, Layout, LayoutAnalyzer, LayoutBatchResult,
     LayoutConfig, LayoutGenerator, LayoutValidator, ParametricSource, RandomSites, Regions,
@@ -24,7 +24,7 @@ def domain():
 
 
 def _sampler(**kw):
-    cfg = GeneratorConfig(allowed_shapes=("Rectangle", "Ellipse", "Cross"),
+    cfg = SamplerConfig(allowed_shapes=("Rectangle", "Ellipse", "Cross"),
                           min_feature_size=20.0, **kw)
     return SamplerSource(cfg, atom_box=(100.0, 100.0))
 
@@ -123,8 +123,8 @@ class TestSources:
 
     def test_sampler_source_rejects_bar(self):
         with pytest.raises(ValueError, match="infinite"):
-            SamplerSource(GeneratorConfig(allowed_shapes=("Bar",)), atom_box=(10, 10))
-        assert "Bar" not in SamplerSource(GeneratorConfig(), atom_box=(10, 10)).names
+            SamplerSource(SamplerConfig(allowed_shapes=("Bar",)), atom_box=(10, 10))
+        assert "Bar" not in SamplerSource(SamplerConfig(), atom_box=(10, 10)).names
 
     def test_parametric_source(self):
         src = ParametricSource(Ellipse, {"axes": lambda x, y: (10.0 + x, 5.0), "angle": 30.0})

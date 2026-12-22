@@ -10,7 +10,7 @@ The library supports simulation workflows, inverse design, geometry analysis, an
 - **SDF-based primitives** backed by `nn.Module` — differentiable by default, ready for PyTorch-based inverse design
 - **Boolean operations** (`|` Union, `&` Intersection, `-` Difference) and transforms (Translate, Rotate, Scale)
 - **Rectangular and hexagonal lattices** via `Lattice.rectangular` / `Lattice.hexagonal`
-- **Random dataset generator** with geometric constraints (min gap, min feature size, fill fraction)
+- **Random and deterministic generators** for unit cells and non-periodic layouts, with geometric constraints (min gap, min feature size, fill fraction) and parameter sweeps
 - **Analysis**: fill fraction, min gap, min feature size via `UnitCellAnalyzer`
 - **Serialization**: YAML save/load; Shapely export; GDS export (via `transform.shapely_to_gdstk`, full adapter coming soon)
 
@@ -51,27 +51,50 @@ ring = big - hole        # Difference
 cell = UnitCell(lattice=lattice, scene=ring)
 ```
 
-## Random Generation
+## Generating Unit Cells
+
+`UnitCellGenerator` combines **sites** (where shapes go), a **source** (which shape goes there) and constraints from `UnitCellConfig`. `LayoutGenerator` in `metashapes.layout` uses the same sites and sources to fill a finite, non-periodic domain.
+
+Random cells:
 
 ```python
 from metashapes import Lattice
-from metashapes.generators import RandomUnitCellGenerator, RandomGeneratorConfig
-
-config = RandomGeneratorConfig(
-    target_count=100,
-    allowed_shapes=("Rectangle", "Ellipse", "Cross"),
-    min_num_shapes=1,
-    max_num_shapes=2,
-    min_gap=10.0,
-    min_feature_size=30.0,
-    lattice_L_range=(300.0, 500.0),
-    seed=42,
+from metashapes.generators import (
+    UnitCellGenerator, UnitCellConfig, RandomSites, SamplerSource, SamplerConfig,
 )
 
-gen   = RandomUnitCellGenerator(config)
+gen = UnitCellGenerator(
+    UnitCellConfig(seed=42, target_count=100, num_shapes_range=(1, 2),
+                   min_gap=10.0, lattice_L_range=(300.0, 500.0)),
+    sites=RandomSites(),
+    source=SamplerSource(SamplerConfig(allowed_shapes=("Rectangle", "Ellipse", "Cross"),
+                                       min_feature_size=30.0)),
+)
 batch = gen.generate(Lattice.rectangular(400, 400))
 cells = batch.unit_cells  # list[UnitCell]
 ```
+
+`min_gap` also applies to periodic images. `None` (the default) lets shapes overlap and merge; `0.0` allows touching only. To use the infinite `Bar`, pass `allow_infinite=True` to the source.
+
+Deterministic cells, here swept over a parameter grid:
+
+```python
+from metashapes.generators import ExplicitSites, ParametricSource, sweep
+from metashapes.shape import Rectangle
+
+def meta_atom(p):
+    gen = UnitCellGenerator(
+        UnitCellConfig(min_gap=40.0),
+        sites=ExplicitSites([(0.5, 0.5)], fractional=True),  # cell centre
+        source=ParametricSource(Rectangle, {"size": (p["w"], p["h"])}),
+    )
+    return gen.generate(Lattice.rectangular(p["L"], p["L"]))
+
+library = sweep(meta_atom, {"L": [400, 500], "w": [100, 200, 380], "h": [100, 200]})
+library.report.metadata["sweep"]  # per parameter set: params, indices of its cells, failure reasons
+```
+
+`sweep` also accepts a list of parameter dicts, and works with layout generators.
 
 ## Analysis
 

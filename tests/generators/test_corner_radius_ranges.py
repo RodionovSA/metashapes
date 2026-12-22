@@ -8,7 +8,7 @@ import random
 
 import pytest
 
-from metashapes.generators.random import RandomGeneratorConfig
+from metashapes.generators import SamplerConfig
 from metashapes.generators.registry import SHAPE_SAMPLER_REGISTRY
 from metashapes.generators.samplers.utils import resolve_radius
 from metashapes.lattice.basis import Lattice
@@ -39,7 +39,7 @@ def _sample(name, cfg, n, seed=0):
 
 @pytest.mark.parametrize("name,param,rng_range", CASES)
 def test_partial_range_redraws(name, param, rng_range):
-    cfg = RandomGeneratorConfig(shape_param_ranges={name: {param: rng_range}},
+    cfg = SamplerConfig(shape_param_ranges={name: {param: rng_range}},
                                 max_tries_per_shape=2000)
     for s in _sample(name, cfg, n=30):
         v = getattr(s, param).item()
@@ -50,7 +50,7 @@ def test_partial_range_redraws(name, param, rng_range):
                                         ("Star", "outer_corner_radius"),
                                         ("Cross", "inner_corner_radius")])
 def test_impossible_range_exhausts_tries(name, param):
-    cfg = RandomGeneratorConfig(shape_param_ranges={name: {param: (50.0, 60.0)}},
+    cfg = SamplerConfig(shape_param_ranges={name: {param: (50.0, 60.0)}},
                                 max_tries_per_shape=50)
     with pytest.raises(RuntimeError, match="too_large_for_canvas"):
         _sample(name, cfg, n=1)

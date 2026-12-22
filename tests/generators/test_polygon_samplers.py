@@ -11,7 +11,9 @@ import random
 import pytest
 
 from metashapes.lattice.basis import Lattice
-from metashapes.generators.random import RandomGeneratorConfig, RandomUnitCellGenerator
+from metashapes.generators import (
+    RandomSites, SamplerConfig, SamplerSource, UnitCellConfig, UnitCellGenerator,
+)
 from metashapes.generators.registry import SHAPE_SAMPLER_REGISTRY
 from metashapes.generators.samplers.polygons import TriangleSampler, StarSampler
 from metashapes.generators.samplers.utils import lattice_inner_bounds
@@ -33,7 +35,7 @@ SAMPLERS = {
 
 
 def _samples(sampler_cls, lattice, n=N_SAMPLES, seed=0, **cfg):
-    config = RandomGeneratorConfig(**cfg)
+    config = SamplerConfig(**cfg)
     rng = random.Random(seed)
     sampler = sampler_cls()
     return [sampler.sample(rng, lattice, config) for _ in range(n)]
@@ -101,14 +103,12 @@ def test_deterministic_with_seed(name):
 @pytest.mark.parametrize("name", list(SAMPLERS))
 def test_generator_emits_only_this_shape(name):
     _, shape_cls = SAMPLERS[name]
-    config = RandomGeneratorConfig(
-        target_count=5, seed=0, allowed_shapes=(name,), fixed_num_shapes=1,
-        min_feature_size=0.1,
-    )
-    result = RandomUnitCellGenerator(config).generate(LATTICES["square"])
+    source = SamplerSource(SamplerConfig(allowed_shapes=(name,), min_feature_size=0.1))
+    config = UnitCellConfig(target_count=5, seed=0, target_num_shapes=1)
+    result = UnitCellGenerator(config, RandomSites(), source).generate(LATTICES["square"])
     assert result.report.generated == 5
     for cell in result.unit_cells:
-        assert isinstance(cell.scene, shape_cls)
+        assert isinstance(cell.scene.shape, shape_cls)
 
 
 # ---------------------------------------------------------------------------

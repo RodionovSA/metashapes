@@ -8,6 +8,8 @@ from collections import defaultdict
 
 from shapely.geometry.base import BaseGeometry
 
+from metashapes.generators.placement import too_close
+
 __all__ = ["GeometryHash"]
 
 
@@ -77,10 +79,6 @@ class GeometryHash:
         intersection).
         """
         for gid in self.query(geom.bounds, pad=min_gap):
-            other = self.geoms[gid]
-            if min_gap > 0:
-                if geom.distance(other) < min_gap:
-                    return True
-            elif geom.intersects(other) and not geom.touches(other):
+            if too_close(geom, self.geoms[gid], min_gap):
                 return True
         return False

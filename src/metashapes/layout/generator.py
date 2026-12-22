@@ -12,16 +12,18 @@ from typing import Any
 
 import shapely
 
-from metashapes.adapters.shapely import remove_holes, shape_to_shapely
+from metashapes.adapters.shapely import shape_to_shapely
+from metashapes.generators.placement import (
+    Rejected, check_feature_size, draw_atom, place, solid_geometry,
+)
 from metashapes.generators.report import GenerationBatchResult, GenerationReport
-from metashapes.shape.base import Shape, is_empty_bounds
+from metashapes.generators.sites import Sites
+from metashapes.generators.sources import AtomSource
+from metashapes.shape.base import Shape
 from metashapes.shape.shapeset import ShapeSet
-from metashapes.shape.transforms import Translate
 
 from .config import LayoutConfig
 from .layout import Layout
-from .sites import Sites
-from .sources import AtomSource
 from .spatial import GeometryHash
 
 __all__ = ["LayoutGenerator", "LayoutBatchResult", "LayoutValidator"]
@@ -54,18 +56,6 @@ class LayoutBatchResult:
         ).report
         layouts = [lay for r in results for lay in r.layouts]
         return cls(layouts=layouts, report=report)
-
-
-def _place(atom: Shape, x: float, y: float) -> Shape:
-    """Translate an origin-centred atom to (x, y), folding a top-level
-    Translate into one node instead of nesting two."""
-    if isinstance(atom, Translate):
-        return Translate(atom.shape, atom.dx.item() + x, atom.dy.item() + y)
-    return Translate(atom, x, y)
-
-
-class _Rejected(Exception):
-    pass
 
 
 class LayoutGenerator:
@@ -197,7 +187,7 @@ class LayoutGenerator:
                     try:
                         atom, geom, atom_area = self._candidate(
                             x, y, inner, (ix0, iy0, ix1, iy1), index)
-                    except _Rejected as r:
+                    except Rejected as r:
                         key = str(r)
                         rejections[key] = rejections.get(key, 0) + 1
                         continue
@@ -236,35 +226,19 @@ class LayoutGenerator:
 
     def _candidate(self, x, y, inner, inner_box, index: GeometryHash):
         cfg = self.config
-        try:
-            atom = self.source.atom(x, y, self._rng)
-        except (RuntimeError, ValueError) as e:
-            raise _Rejected(str(e) or type(e).__name__) from e
-        if atom is None:
-            raise _Rejected("no_source")
-        b = atom.bounds()
-        if is_empty_bounds(b):
-            raise _Rejected("empty_atom")
-        if not all(math.isfinite(v) for pt in b for v in pt):
-            raise _Rejected("infinite_extent")
+        atom = draw_atom(self.source, x, y, self._rng)
+        if not all(math.isfinite(v) for pt in atom.bounds() for v in pt):
+            raise Rejected("infinite_extent")
 
-        placed = _place(atom, x, y)
+        placed = place(atom, x, y)
         (bx0, by0), (bx1, by1) = placed.bounds()
         # cheap bbox pre-check before any Shapely work
         if bx0 < inner_box[0] or by0 < inner_box[1] or bx1 > inner_box[2] or by1 > inner_box[3]:
-            raise _Rejected("outside_domain")
-        if cfg.min_feature_size is not None:
-            fs = placed.min_feature_size
-            if fs is not None and fs < cfg.min_feature_size:
-                raise _Rejected("feature_too_small")
-        raw = shape_to_shapely(placed)
-        geom = remove_holes(raw)          # gap/containment ignore holes
-        if cfg.min_shape_size is not None:
-            gx0, gy0, gx1, gy1 = geom.bounds
-            if gx1 - gx0 < cfg.min_shape_size or gy1 - gy0 < cfg.min_shape_size:
-                raise _Rejected("shape_too_small")
+            raise Rejected("outside_domain")
+        check_feature_size(placed, cfg.min_feature_size)
+        geom, area = solid_geometry(placed, cfg.min_shape_size)
         if not inner.contains(geom):
-            raise _Rejected("outside_domain")
+            raise Rejected("outside_domain")
         if cfg.min_gap is not None and index.conflicts(geom, cfg.min_gap):
-            raise _Rejected("gap_violation")
-        return placed, geom, raw.area
+            raise Rejected("gap_violation")
+        return placed, geom, area

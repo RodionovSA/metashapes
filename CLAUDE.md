@@ -44,9 +44,13 @@ src/metashapes/
     grid.py          # fractional_grid(), cartesian_grid()
 
   generators/
-    base.py          # UnitCellGenerator ABC
-    random.py        # RandomUnitCellGenerator
-    config.py        # GeneratorConfig dataclass
+                     # sites (where) x source (what) x constraints; shared with layout/
+    unit_cell.py     # UnitCellGenerator — periodic; counterpart of LayoutGenerator
+    config.py        # UnitCellConfig, SamplerConfig (random shape settings for SamplerSource)
+    sites.py         # LatticeSites, RandomSites, ExplicitSites — where candidates go
+    sources.py       # SamplerSource, ParametricSource, Regions — what atom goes there
+    placement.py     # Placement steps shared by UnitCellGenerator and LayoutGenerator
+    sweep.py         # sweep() — run a generator per parameter set, merge the results
     validator.py     # UnitCellValidator (gap/feature size checks)
     report.py        # GenerationBatchResult, GenerationReport
     registry.py      # register_shape_sampler() — sampler registry
@@ -66,8 +70,6 @@ src/metashapes/
 
   layout/            # Non-periodic layouts (see docs/layout_design.md); nothing else imports it
     layout.py        # Layout — domain + ShapeSet, rasterize/mask/tiles, checks, containment_penalty
-    sites.py         # LatticeSites, RandomSites, ExplicitSites — where candidates go
-    sources.py       # SamplerSource, ParametricSource, Regions — what atom goes there
     config.py        # LayoutConfig
     generator.py     # LayoutGenerator, LayoutBatchResult, LayoutValidator
     spatial.py       # GeometryHash — incremental Shapely index for generation
@@ -99,8 +101,10 @@ tests/
 | `shape/base.py` | `Shape` — all primitives subclass this; defines `sdf()`, `bounds()`, boolean operators |
 | `lattice/unit_cell.py` | `UnitCell` — composes a `Lattice` and a `Shape` into a periodic structure |
 | `lattice/basis.py` | `Lattice` — holds `a1`, `a2` basis vectors; handles fractional↔Cartesian coords |
-| `generators/random.py` | `RandomUnitCellGenerator` — constraint-based random cell generation |
-| `generators/config.py` | `GeneratorConfig` — target count, allowed shapes, min gap/feature, seed |
+| `generators/unit_cell.py` | `UnitCellGenerator` — sites × sources × constraints, gaps checked against periodic images |
+| `generators/config.py` | `UnitCellConfig` — target count, shape count, min gap/feature, lattice size, seed; `SamplerConfig` — allowed shapes and parameter ranges |
+| `generators/sites.py`, `generators/sources.py` | Where shapes go and what they are; shared by unit cells and layouts, re-exported by `metashapes.layout` |
+| `generators/sweep.py` | `sweep()` — deterministic parameter sweeps for either generator |
 | `generators/validator.py` | `UnitCellValidator` — rejects cells that violate geometric constraints |
 | `analysis.py` | `UnitCellAnalyzer` — fill factor, min gap, min feature size via Shapely |
 | `adapters/shapely/` | Converts any `Shape` tree to `shapely.Polygon` for analysis and export |
@@ -121,7 +125,7 @@ tests/
 - All 12 primitives have both a Shapely converter (`dispatch.py`) and a sampler. Samplers register
   via `@register_shape_sampler` when their module is imported, so `SHAPE_SAMPLER_REGISTRY` — not
   `__all__` in `generators/samplers/__init__.py` — is the source of truth for what
-  `RandomUnitCellGenerator` can emit.
+  `SamplerSource` can emit (`Bar` only with `allow_infinite=True`, for unit cells).
 - `min_feature_size` uses **full** dimensions (e.g. Ellipse: min full axis, Egg: `min(width, height)`,
   Stadium: full width), matching how samplers compare against `config.min_feature_size`. Don't
   return half-axes/radii — samplers would then emit shapes the generator rejects.

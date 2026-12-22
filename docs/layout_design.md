@@ -65,8 +65,7 @@ src/metashapes/layout/            # new, self-contained
   __init__.py
   spatial.py       # GeometryHash: incremental Shapely-side index for generation / analysis
   layout.py        # Layout: domain + ShapeSet, rendering, tiling, checks, penalties
-  sites.py         # placement strategies: where candidates go
-  sources.py       # atom sources: what shape goes at a site
+                   # (sites and sources are in generators/, shared with unit cells)
   config.py        # LayoutConfig
   generator.py     # LayoutGenerator, LayoutBatchResult
   analysis.py      # LayoutAnalyzer, LayoutMetrics
@@ -355,7 +354,7 @@ its bbox centre, and translates it to the site. The samplers,
 `fixed_shape_params` and `shape_param_ranges` are reused unchanged.
 `Bar` has infinite extent and is rejected in layout sources.
 
-### 5.2 Placement strategies: `sites.py`
+### 5.2 Placement strategies: `generators/sites.py`
 
 ```python
 class Sites(ABC):
@@ -374,13 +373,13 @@ ExplicitSites(points)                                      # user-supplied posit
   stops when it reaches `target_num_shapes`, reaches `target_fill_fraction`,
   or hits `max_consecutive_failures` (the saturation signal).
 
-### 5.3 Atom sources: `sources.py`
+### 5.3 Atom sources: `generators/sources.py`
 
 ```python
 class AtomSource(ABC):
     def atom(self, x: float, y: float, rng) -> Shape: ...    # returned centred at origin
 
-SamplerSource(atom_config: GeneratorConfig, atom_box: tuple[float, float])
+SamplerSource(atom_config: SamplerConfig, atom_box: tuple[float, float])
     # random: existing samplers + allowed_shapes / weights / ranges, unchanged
 ParametricSource(shape_cls, params: dict[str, value | callable(x, y) -> value])
     # field-driven: e.g. {"axes": lambda x, y: (r(x, y), r(x, y)), "angle": theta_map}
@@ -394,9 +393,11 @@ R1 is covered by combining strategies and sources. Random packing is
 `RandomSites + SamplerSource`. A field-driven layout is `LatticeSites + ParametricSource`
 (or `LibrarySource`). Mixed setups use `Regions`.
 
-`atom_config` deliberately **reuses `GeneratorConfig`**, which users already
-know. Only its shape-related fields are read; the lattice fields are ignored
-and documented as such.
+`atom_config` is a `SamplerConfig`, holding only the shape sampling settings.
+
+Sites and sources live in `metashapes.generators` and are shared with
+`UnitCellGenerator`, the periodic counterpart of `LayoutGenerator`;
+`metashapes.layout` re-exports them.
 
 ### 5.4 `LayoutConfig` and `LayoutGenerator`
 
@@ -488,8 +489,7 @@ It reuses the private helpers in `metashapes/analysis.py` (`_leaf_shapes`,
 ```python
 from metashapes import Lattice
 from metashapes.shape import Rectangle, Ellipse
-from metashapes.generators import GeneratorConfig
-from metashapes.layout import (Layout, LayoutGenerator, LayoutConfig,
+from metashapes.layout import (Layout, LayoutGenerator, LayoutConfig, SamplerConfig,
                                RandomSites, LatticeSites, SamplerSource, ParametricSource)
 
 domain = Ellipse(center=(0, 0), axes=(50_000, 50_000))          # 100 µm circular aperture
@@ -500,7 +500,7 @@ gen = LayoutGenerator(
                  target_fill_fraction=0.35),
     sites=RandomSites(),
     source=SamplerSource(
-        GeneratorConfig(allowed_shapes=("Rectangle", "Ellipse"), min_feature_size=60),
+        SamplerConfig(allowed_shapes=("Rectangle", "Ellipse"), min_feature_size=60),
         atom_box=(400, 400),
     ),
 )
