@@ -1,19 +1,5 @@
 # Metashapes — Developer Guide
 
-## Navigating This Codebase
-
-**Before reading files or grepping:** check the knowledge graph first.
-
-```bash
-graphify query "<your question>"       # any codebase question
-graphify path "<A>" "<B>"              # how two things relate
-graphify explain "<concept>"           # focused concept breakdown
-```
-
-If `graphify-out/graph.json` exists, these commands return scoped subgraphs faster than raw search. Fall back to file reads only when graphify output is insufficient.
-
----
-
 ## Overview
 
 Python library for 2D shape management in metasurface design workflows. Core idea: shapes are defined analytically via **Signed Distance Functions (SDF)**, making them differentiable (PyTorch-backed) and composable via boolean operations. Shapes live in a `UnitCell` with a `Lattice` defining periodicity.
@@ -191,13 +177,3 @@ New shape primitives are added regularly. Follow this process every time.
 5. Tests → `tests/shape/`, `tests/adapters/`, `tests/generators/`
 
 **Validation:** Run `pytest tests/` and confirm all new tests pass before reporting done.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
