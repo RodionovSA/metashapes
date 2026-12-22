@@ -18,7 +18,7 @@ from .quads import (
 )
 from .polygons import regular_polygon_to_shapely, triangle_to_shapely, star_to_shapely
 from .ovals import ellipse_to_shapely, egg_to_shapely, stadium_to_shapely
-from .junctions import cross_to_shapely, tshape_to_shapely
+from .junctions import cross_to_shapely, lshape_to_shapely, tshape_to_shapely
 from .stripes import bar_to_shapely
 from .rings import holed_to_shapely
 from .booleans import (
@@ -86,6 +86,9 @@ def _convert(shape: Shape) -> BaseGeometry:
 
     if isinstance(shape, prim.TShape):
         return tshape_to_shapely(shape)
+
+    if isinstance(shape, prim.LShape):
+        return lshape_to_shapely(shape)
 
     if isinstance(shape, prim.Bar):
         return bar_to_shapely(shape)

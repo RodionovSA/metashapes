@@ -191,9 +191,18 @@ class TestSharedRoundedBoxHelper:
     CrossSDF/TShapeSDF, which build the outer box from sdflib's own
     RectangleSDF. shape/utils.py's _sdf_rounded_box is the independent
     reference implementation of the same rounded-box formula; these checks
-    pin the outer-box component (d_base's building blocks) to that
-    reference, so a future edit that lets the two diverge would be caught
-    here."""
+    pin the arms to that reference, so a future edit that lets the two
+    diverge would be caught here."""
+
+    @staticmethod
+    def _assert_matches_arms(sdf, d_arms):
+        # With inner_corner_radius=0 the shape is the plain union of its
+        # arms. min() of the arms is the exact distance outside; inside the
+        # junction it underestimates the depth, which sdf() must not.
+        outside = d_arms > 0
+        assert outside.any() and (~outside).any()
+        torch.testing.assert_close(sdf[outside], d_arms[outside], rtol=0, atol=1e-6)
+        assert (sdf[~outside] <= d_arms[~outside] + 1e-6).all()
 
     def test_cross_outer_box_matches_shared_helper(self):
         from metashapes.shape.utils import _sdf_rounded_box, _to_local_coords
@@ -211,9 +220,7 @@ class TestSharedRoundedBoxHelper:
         dv = _sdf_rounded_box(x_local, y_local, by, bx, c.outer_corner_radius)
         expected_d_base = torch.minimum(dh, dv)
 
-        # With inner_corner_radius=0 (default), the patch is a no-op, so
-        # sdf() should be exactly d_base.
-        assert torch.equal(c.sdf(X, Y), expected_d_base)
+        self._assert_matches_arms(c.sdf(X, Y), expected_d_base)
 
     def test_tshape_outer_box_matches_shared_helper(self):
         from metashapes.shape.utils import _sdf_rounded_box, _to_local_coords
@@ -233,7 +240,7 @@ class TestSharedRoundedBoxHelper:
         d_top_half = torch.maximum(d_top, -(y_local - y_cut))
         expected_d_base = torch.minimum(d_top_half, d_stem)
 
-        assert torch.equal(t.sdf(X, Y), expected_d_base)
+        self._assert_matches_arms(t.sdf(X, Y), expected_d_base)
 
 
 # ---------------------------------------------------------------------------

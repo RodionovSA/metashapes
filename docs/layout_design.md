@@ -229,7 +229,7 @@ zero level set (the masks) is exact in every case:
 2. *Domain clip*: `max(scene, domain)` is a lower bound near the corners where
    atoms meet the domain boundary, the same as the existing `Intersection`.
    Generated layouts are fully contained, so the clip leaves them unchanged.
-3. Atoms whose own SDF is a bound (`TShape`, `Difference`, …) keep that property. It costs nothing in
+3. Atoms whose own SDF is a bound (`Star`, `Difference`, …) keep that property. It costs nothing in
 the index design, because the index stores *unpadded* boxes and the padding
 is applied when windows are computed. So the halo can change per call without
 rebuilding anything. Penalties that need distance (gap, containment) pass
@@ -594,7 +594,7 @@ Where the code differs from, or pins down, the sketch above:
 | `ShapeSet(halo=...)` | Optional, default `math.inf`. A finite stored halo is only the default for `sdf(x, y)` calls without `halo=` (e.g. nested in a `Union`). `mask`/`rasterize`/penalties pass their own halo. |
 | Ring search | Implemented as an expanding-radius search: round *k* evaluates `min(sdf, r₀·2ᵏ)` only at still-unresolved points; values `< r` are exact. Once `r` covers the whole index extent the remaining points are brute-forced. Grids stamp first with `r₀ = cell_size`, then resolve leftovers this way. |
 | Candidate pairs | `SpatialHash.pairs` is fully vectorised (sort points by cell key, one `searchsorted` per atom row segment). Only the atom SDF evaluation is a per-atom Python loop (phase 4 replaces it). One `scatter_reduce(amin)` per call; `gradcheck` passes through it. |
-| Bound-SDF atoms | `Star`, `TShape`, `Difference`, … underestimate distance far away. Skipping atoms relies on "SDF ≥ distance to bbox", so `ShapeSet` can return a *larger* value than a `Union` chain there — still a lower bound on the true distance with the correct sign (tested). Hard masks are unaffected. |
+| Bound-SDF atoms | `Star`, `Difference`, … underestimate distance far away. Skipping atoms relies on "SDF ≥ distance to bbox", so `ShapeSet` can return a *larger* value than a `Union` chain there — still a lower bound on the true distance with the correct sign (tested). Hard masks are unaffected. |
 | Index staleness | Rebuild check runs only when some atom has a learnable parameter (current boxes are recomputed per query). Buffers edited in place need `rebuild_index(force=True)`. |
 | Registration | `ShapeSet` registers itself in `shape/shapeset.py` (not when `metashapes.layout` is imported, as §7 said). |
 | `Tile` | Carries `bounds` (with overlap), `core`, `nx/ny`, and `rows/cols/crop` slices for stitching; `X`/`Y`/`xs`/`ys` are lazy properties. |

@@ -44,7 +44,7 @@ class ShapeSet(Shape):
     stays cheap in populated regions (see ``sdf``).
 
     Atoms whose own SDF is only a lower bound far from the shape (``Star``,
-    ``TShape``, ``Difference``, ...) keep that property. Skipping an atom
+    ``Difference``, ...) keep that property. Skipping an atom
     relies on "its SDF is at least the distance to its box", so such an
     atom far from a query point may be skipped even though its
     (underestimated) value is smaller. The result is then larger than a

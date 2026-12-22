@@ -19,7 +19,7 @@ from metashapes.lattice import Lattice
 from metashapes.shape import Ellipse, Rectangle, Scale, Translate
 
 FINITE = ["Rectangle", "ConvexQuad", "IsoscelesTrapezoid", "Ellipse", "Egg", "Stadium",
-          "RegularPolygon", "Triangle", "Star", "Cross", "TShape",
+          "RegularPolygon", "Triangle", "Star", "Cross", "TShape", "LShape",
           "Ring", "RectRing", "Frame", "EllipseFrame"]
 
 

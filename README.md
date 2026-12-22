@@ -34,7 +34,7 @@ mask = cell.mask(nx=128, ny=128)  # binary mask as torch.Tensor
 sdf  = cell.rasterize(nx=128, ny=128)  # signed-distance grid
 ```
 
-Available primitives: `Rectangle`, `ConvexQuad`, `IsoscelesTrapezoid`, `Ellipse`, `RegularPolygon`, `Cross`, `TShape`, `Bar`, and shapes with a hole: `Ring` (ellipse, elliptical hole), `RectRing` (rectangle, elliptical hole), `Frame` (rectangle, rectangular hole), `EllipseFrame` (ellipse, rectangular hole).
+Available primitives: `Rectangle`, `ConvexQuad`, `IsoscelesTrapezoid`, `Ellipse`, `RegularPolygon`, `Cross`, `TShape`, `LShape`, `Bar`, and shapes with a hole: `Ring` (ellipse, elliptical hole), `RectRing` (rectangle, elliptical hole), `Frame` (rectangle, rectangular hole), `EllipseFrame` (ellipse, rectangular hole).
 
 ## Boolean Operations
 

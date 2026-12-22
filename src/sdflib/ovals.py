@@ -45,12 +45,11 @@ def _ellipse_closest_point(px: torch.Tensor, py: torch.Tensor,
     # Relative threshold: c ~ (m^2+n^2)/3 grows without bound as l -> 0, so
     # an absolute threshold lets c^3 (below) overflow float32 well before
     # routing the query to this branch. Radial projection's own error near
-    # a circle is bounded by |a - b| / 2, i.e. <= ~5e-5 * r0 here.
+    # a circle is second order in |a - b|.
     l = by * by - ax * ax
     circle_mask = torch.abs(l) < torch.clamp(1e-4 * (by * by + ax * ax), min=eps)
-    r0 = 0.5 * (ax + by)
 
-    # radial projection onto the circle of radius r0; near the origin the
+    # radial projection onto the near-circle; near the origin the
     # direction (px2, py2)/r is undefined (both components ~0), so fall
     # back to an arbitrary fixed direction there -- any direction gives the
     # exact magnitude for Ellipse, and Egg only reaches this branch with a
@@ -60,6 +59,10 @@ def _ellipse_closest_point(px: torch.Tensor, py: torch.Tensor,
     r = torch.sqrt(r2 + eps)
     ux = torch.where(degenerate_center, torch.ones_like(px2), px2 / r)
     uy = torch.where(degenerate_center, torch.zeros_like(py2), py2 / r)
+    # The ellipse's radius along (ux, uy), to first order in by - ax. With
+    # the mean radius instead, both axes of a circle would get the same
+    # gradient everywhere, and an optimizer could never make it elliptical.
+    r0 = ax * ux * ux + by * uy * uy
     circle_rx = r0 * ux
     circle_ry = r0 * uy
 

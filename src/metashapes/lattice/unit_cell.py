@@ -212,12 +212,12 @@ class UnitCell(nn.Module):
 
         soft=False      -> hard binary mask (non-differentiable, for inference).
                            Uses only the SDF's sign, so it is exact even for
-                           Intersection/Difference/TShape-style compositions
+                           Intersection/Difference-style compositions
                            (see below).
         soft=True       -> differentiable sigmoid mask; `softness` is the edge
                            scale in world units, defaulting to one pixel.
                            Uses SDF *magnitude*: for scenes containing an
-                           Intersection, Difference, or TShape (whose SDFs are
+                           Intersection or Difference (whose SDFs are
                            a conservative bound near concave corners, not
                            exact -- see their docstrings), the edge falloff
                            near those corners is correspondingly approximate,

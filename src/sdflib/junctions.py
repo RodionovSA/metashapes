@@ -8,100 +8,103 @@ from .ovals import CircleSDF
 from .quads import RectangleSDF
 
 
-def _FilletSDF(r) -> Callable:
+def _JunctionSDF(outline: Callable, arms: Callable, r_in) -> Callable:
     """
-    SDF of the concave-corner fillet: the square [0, r] x [0, r] minus the
-    disk of radius r centered at (r, r), evaluated in corner-local
-    coordinates (qx, qy) that are already offset to that corner.
+    Exact SDF near one concave corner between two arms.
 
-    Routed through RectangleSDF/CircleSDF rather than inlined sqrt so both
-    sub-SDFs keep the finfo(dtype).tiny clamp under their sqrt -- that's
-    what keeps this NaN-free at r = 0 and on the square's own edges.
+    Parameters:
+        outline: SDF of the junction's rounded bounding box
+        arms:    SDF of the union of the two rounded arms
+        r_in:    rounding radius of the concave corner
+
+    Returns f(x, y, qx, qy), where (qx, qy) is the point relative to the
+    unrounded concave corner, with the notch at qx, qy > 0.
+
+    Up to the ends of the fillet the nearest boundary is the box outline or
+    the fillet arc; past them it is that of the arms. Both agree on the seam.
+    Taking min(arms, fillet patch) everywhere instead would put a false zero
+    on the patch's edges inside the shape.
     """
-    box = RectangleSDF(0.5 * r, 0.5 * r, 0.0)
-    disk = CircleSDF(r)
+    disk = CircleSDF(r_in)
 
-    def f(qx: torch.Tensor, qy: torch.Tensor) -> torch.Tensor:
-        return torch.maximum(box(qx - 0.5 * r, qy - 0.5 * r), -disk(qx - r, qy - r))
+    def f(x: torch.Tensor, y: torch.Tensor,
+          qx: torch.Tensor, qy: torch.Tensor) -> torch.Tensor:
+        corner = torch.maximum(outline(x, y), -disk(qx - r_in, qy - r_in))
+        return torch.where((qx < r_in) & (qy < r_in), corner, arms(x, y))
     return f
 
 
-def CrossSDF(hl, hw, r_out, r_in) -> Callable:
+def CrossSDF(hx, hy, hw, r_out, r_in) -> Callable:
     """
-    SDF for a symmetric cross, centered at the origin.
+    SDF for a cross, centered at the origin.
 
     Parameters:
-        hl:    half of the tip-to-tip size of the cross
-        hw:    half of the arm width
-        r_out: rounding radius for the 8 outer convex corners
-        r_in:  rounding radius for the 4 inner concave corners
+        hx, hy: half of the tip-to-tip lengths of the horizontal and the
+                vertical arm
+        hw:     half of the arm thickness
+        r_out:  rounding radius for the 8 convex corners
+        r_in:   rounding radius for the 4 concave corners
 
-    Precondition: hw <= hl, r_out < hw, r_in <= hl - hw - r_out. Larger
-    values silently return the distance to a collapsed/self-overlapping
-    shape.
+    Precondition: r_out < hw, r_out + r_in <= min(hx, hy) - hw.
     """
-    fillet = _FilletSDF(r_in)
+    horizontal = RectangleSDF(hx, hw, r_out)
+    vertical = RectangleSDF(hw, hy, r_out)
+    junction = _JunctionSDF(
+        RectangleSDF(hx, hy, r_out),
+        lambda x, y: torch.minimum(horizontal(x, y), vertical(x, y)), r_in)
 
     def f(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        # Build cross from two rectangular arms
-        dh = RectangleSDF(hl, hw, r_out)(x, y)
-        dv = RectangleSDF(hw, hl, r_out)(x, y)
-        d_base = torch.minimum(dh, dv)
-
-        # No `if r_in == 0: return d_base` shortcut: at r_in = 0 the patch
-        # degenerates to |d| = d >= d_base everywhere, so torch.minimum
-        # with d_base is already a no-op in that case. Always computing it
-        # keeps this branch-free (no .item()/tensor-truthiness inside the
-        # differentiable forward path).
-        qx = torch.abs(x) - hw
-        qy = torch.abs(y) - hw
-        d_patch = fillet(qx, qy)
-
-        return torch.minimum(d_base, d_patch)
+        # symmetric in both axes: solve the quadrant x, y >= 0
+        return junction(x, y, torch.abs(x) - hw, torch.abs(y) - hw)
     return f
 
 
-def TShapeSDF(hl, hw, r_out, r_in) -> Callable:
+def TShapeSDF(hx, hy, hw, r_out, r_in) -> Callable:
     """
-    SDF for a T-shape, centered at the origin.
+    SDF for a T-shape whose bounding box is centered at the origin, with the
+    bar at the top.
 
     Parameters:
-        hl:    half of the total width of the top bar and half of the
-               total height of the shape
+        hx:    half of the bar length
+        hy:    half of the total height
         hw:    half of the bar/stem thickness
-        r_out: rounding radius for the convex outer corners
-        r_in:  rounding radius for the concave inner corners
+        r_out: rounding radius for the convex corners
+        r_in:  rounding radius for the 2 concave corners
 
-    Precondition: hw <= hl, r_out < hw, r_in <= hl - hw - r_out. Larger
-    values silently return the distance to a collapsed/self-overlapping
-    shape.
+    Precondition: r_out < hw, r_out + r_in <= min(hx - hw, 2*(hy - hw)).
     """
-    fillet = _FilletSDF(r_in)
+    bar = RectangleSDF(hx, hw, r_out)
+    stem = RectangleSDF(hw, hy, r_out)
+    junction = _JunctionSDF(
+        RectangleSDF(hx, hy, r_out),
+        lambda x, y: torch.minimum(bar(x, y - (hy - hw)), stem(x, y)), r_in)
 
     def f(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        # base T = top bar union stem
-        # top bar center at y = hl - hw
-        # stem center at y = 0
-        d_top = RectangleSDF(hl, hw, r_out)(x, y - (hl - hw))
-        d_stem = RectangleSDF(hw, hl, r_out)(x, y)
+        # symmetric in x: solve the half x >= 0
+        return junction(x, y, torch.abs(x) - hw, hy - 2.0 * hw - y)
+    return f
 
-        # cut away bottom part of horizontal bar so it becomes T, not cross
-        # keep only y >= hl - 2*hw
-        # Note: max(d, -cut) is a conservative bound on the true SDF near
-        # the cut's concave corners, not exact -- same caveat as
-        # Intersection/Difference's docstring in boolean.py.
-        y_cut = hl - 2.0 * hw
-        d_top_half = torch.maximum(d_top, -(y - y_cut))
 
-        d_base = torch.minimum(d_top_half, d_stem)
+def LShapeSDF(hx, hy, hw, r_out, r_in) -> Callable:
+    """
+    SDF for an L-shape whose bounding box is centered at the origin. The
+    arms run along the bottom and the left side of the box, the notch is at
+    the top right.
 
-        # No `if r_in == 0: return d_base` shortcut -- same reasoning as
-        # CrossSDF: the patch is a provable no-op at r_in = 0, so always
-        # computing it keeps this branch-free.
-        # add two concave patches under the top bar
-        qx = torch.abs(x) - hw
-        qy = y_cut - y
-        d_patch = fillet(qx, qy)
+    Parameters:
+        hx, hy: half-sizes of the bounding box
+        hw:     half of the arm thickness
+        r_out:  rounding radius for the 5 convex corners
+        r_in:   rounding radius for the concave corner
 
-        return torch.minimum(d_base, d_patch)
+    Precondition: r_out < hw, r_out + r_in <= 2*(min(hx, hy) - hw).
+    """
+    bottom = RectangleSDF(hx, hw, r_out)
+    left = RectangleSDF(hw, hy, r_out)
+    junction = _JunctionSDF(
+        RectangleSDF(hx, hy, r_out),
+        lambda x, y: torch.minimum(bottom(x, y + hy - hw), left(x + hx - hw, y)), r_in)
+
+    def f(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        return junction(x, y, x + hx - 2.0 * hw, y + hy - 2.0 * hw)
     return f

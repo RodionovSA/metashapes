@@ -30,7 +30,7 @@ src/metashapes/          # src-layout; imported as `metashapes`
       quads.py       # Rectangle, ConvexQuad, IsoscelesTrapezoid
       ovals.py       # Ellipse, Egg, Stadium
       polygons.py    # RegularPolygon, Triangle, Star
-      junctions.py   # Cross, TShape
+      junctions.py   # Cross, TShape, LShape
       stripes.py     # Bar — 1D-infinite, spans the cell along one axis
       rings.py       # Ring, RectRing, Frame, EllipseFrame — outline with one concentric hole
 
@@ -123,7 +123,7 @@ tests/
 - Several files exist as placeholders or are kept for future use — treat unfamiliar files carefully before modifying.
 - SDF convention: negative inside the shape, positive outside.
 - Shapes are `nn.Module` subclasses so parameters are differentiable by default.
-- All 16 primitives have both a Shapely converter (`dispatch.py`) and a sampler. Samplers register
+- All 17 primitives have both a Shapely converter (`dispatch.py`) and a sampler. Samplers register
   via `@register_shape_sampler` when their module is imported, so `SHAPE_SAMPLER_REGISTRY` — not
   `__all__` in `generators/samplers/__init__.py` — is the source of truth for what
   `SamplerSource` can emit (`Bar` only with `allow_infinite=True`, for unit cells).
@@ -148,7 +148,7 @@ New shape primitives are added regularly. Follow this process every time.
   go in sdflib too.
 - Shapes with corners **must** include a `corner_radius` parameter for optional corner smoothing.
   Exception: shapes with both convex and concave corners needing two independent radii (e.g.
-  `Cross`, `TShape`, `Star`) use `outer_corner_radius`/`inner_corner_radius` instead — this is an
+  `Cross`, `TShape`, `LShape`, `Star`) use `outer_corner_radius`/`inner_corner_radius` instead — this is an
   intentional, documented deviation from the single-`corner_radius` convention, not an oversight.
 - `sdf()` must be differentiable and free of data-dependent Python control flow: no `if tensor:`,
   no `.item()` used to decide which branch runs, no data-dependent Python loop over a per-point
