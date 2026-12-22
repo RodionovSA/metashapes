@@ -75,7 +75,7 @@ class CellMetrics:
     num_shapes : int
         Number of leaf shapes in the cell's shape tree.
     shape_areas : list[float]
-        Shapely area of each leaf shape (world units²).
+        Shapely area of each leaf shape, holes excluded (world units²).
     shape_bbox_sizes : list[tuple[float, float]]
         Axis-aligned bounding-box (width, height) of each leaf shape.
         For rotated shapes this is larger than the intrinsic shape dimensions.
@@ -150,13 +150,14 @@ class UnitCellAnalyzer:
     def metrics(self, cell: UnitCell) -> CellMetrics:
         """Compute all metrics for a single cell."""
         leaves = list(_leaf_shapes(cell.scene))
-        geoms = [_to_geom(s) for s in leaves]
+        solids = [_to_solid(s) for s in leaves]
+        geoms = [_fill_holes(g) for g in solids]
 
         fill_fraction = float(
             cell.mask(_FILL_RESOLUTION, _FILL_RESOLUTION).mean().item()
         )
 
-        shape_areas = [float(g.area) for g in geoms]
+        shape_areas = [float(g.area) for g in solids]
         shape_bbox_sizes = [_bbox_size(g) for g in geoms]
 
         feature_sizes = [s.min_feature_size for s in leaves]
@@ -314,9 +315,20 @@ class UnitCellAnalyzer:
 # Private helpers
 # ---------------------------------------------------------------------------
 
+def _to_solid(shape: Shape) -> BaseGeometry:
+    """The material itself, holes included: for areas."""
+    from metashapes.adapters.shapely import shape_to_shapely
+    return shape_to_shapely(shape)
+
+
+def _fill_holes(geom: BaseGeometry) -> BaseGeometry:
+    from metashapes.adapters.shapely import remove_holes
+    return remove_holes(geom)
+
+
 def _to_geom(shape: Shape) -> BaseGeometry:
-    from metashapes.adapters.shapely import shape_to_shapely, remove_holes
-    return remove_holes(shape_to_shapely(shape))
+    """The outline with holes filled: for gaps and extents."""
+    return _fill_holes(_to_solid(shape))
 
 
 def _bbox_size(geom: BaseGeometry) -> tuple[float, float]:

@@ -3,6 +3,7 @@ from .ovals import EllipseSampler, EggSampler, StadiumSampler
 from .stripes import BarSampler
 from .polygons import RegularPolygonSampler, TriangleSampler, StarSampler
 from .junctions import CrossSampler, TShapeSampler
+from .rings import RingSampler, RectRingSampler, FrameSampler, EllipseFrameSampler
 
 __all__ = [
     "RectangleSampler",
@@ -17,4 +18,8 @@ __all__ = [
     "StarSampler",
     "CrossSampler",
     "TShapeSampler",
+    "RingSampler",
+    "RectRingSampler",
+    "FrameSampler",
+    "EllipseFrameSampler",
 ]

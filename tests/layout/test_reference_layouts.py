@@ -22,6 +22,13 @@ def _sampler(**kw):
     return SamplerSource(SamplerConfig(min_feature_size=20.0, **kw), atom_box=(100.0, 100.0))
 
 
+# every finite shape registered when the reference was written, in registry order;
+# pinned so that adding a primitive does not change the random draws
+ALL_SHAPES = (
+    "Rectangle", "IsoscelesTrapezoid", "ConvexQuad", "Ellipse",
+    "Egg", "Stadium", "RegularPolygon", "Triangle",
+    "Star", "Cross", "TShape",
+)
 MIX = _sampler(allowed_shapes=("Rectangle", "Ellipse", "Cross"), shape_weights={"Cross": 3.0})
 FIELD = ParametricSource(Ellipse, {"axes": lambda x, y: (40 + x / 20, 50.0), "angle": 30.0})
 
@@ -29,7 +36,7 @@ CASES = {
     "random": (dict(seed=3, target_num_shapes=25, min_gap=10.0, min_feature_size=22.0,
                     target_count=2), RandomSites(), MIX),
     "random_all_shapes": (dict(seed=4, target_fill_fraction=0.2, min_gap=5.0, edge_margin=10.0),
-                          RandomSites(), _sampler()),
+                          RandomSites(), _sampler(allowed_shapes=ALL_SHAPES)),
     "saturated": (dict(seed=5, min_gap=20.0, max_consecutive_failures=30, min_shape_size=30.0),
                   RandomSites(batch=64), MIX),
     "jitter": (dict(seed=6, min_gap=8.0), LatticeSites(Lattice.hexagonal(110.0), jitter=9.0), MIX),

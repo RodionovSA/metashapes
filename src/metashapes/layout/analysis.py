@@ -10,7 +10,7 @@ import numpy as np
 import shapely
 from shapely.strtree import STRtree
 
-from metashapes.analysis import _bbox_size, _leaf_shapes, _to_geom  # noqa: F401  (shared helpers)
+from metashapes.analysis import _bbox_size, _fill_holes, _leaf_shapes, _to_geom, _to_solid  # noqa: F401  (shared helpers)
 
 from .generator import LayoutValidator
 from .layout import Layout
@@ -85,13 +85,14 @@ class LayoutAnalyzer(LayoutValidator):
     def metrics(self, layout: Layout) -> LayoutMetrics:
         layout.project()
         atoms = layout.shapes
-        geoms = np.array([_to_geom(a) for a in atoms], dtype=object)
+        solids = [_to_solid(a) for a in atoms]
+        geoms = np.array([_fill_holes(g) for g in solids], dtype=object)
         domain = layout._domain_geom()
         shapely.prepare(domain)
         n = len(geoms)
 
         if n:
-            fill = shapely.union_all(geoms).intersection(domain).area / domain.area
+            fill = shapely.union_all(solids).intersection(domain).area / domain.area
         else:
             fill = 0.0
 

@@ -20,6 +20,7 @@ from .polygons import regular_polygon_to_shapely, triangle_to_shapely, star_to_s
 from .ovals import ellipse_to_shapely, egg_to_shapely, stadium_to_shapely
 from .junctions import cross_to_shapely, tshape_to_shapely
 from .stripes import bar_to_shapely
+from .rings import holed_to_shapely
 from .booleans import (
     union_to_shapely,
     intersection_to_shapely,
@@ -88,6 +89,9 @@ def _convert(shape: Shape) -> BaseGeometry:
 
     if isinstance(shape, prim.Bar):
         return bar_to_shapely(shape)
+
+    if isinstance(shape, (prim.Ring, prim.RectRing, prim.Frame, prim.EllipseFrame)):
+        return holed_to_shapely(shape)
 
     if isinstance(shape, Union):
         return union_to_shapely(shape, _convert)

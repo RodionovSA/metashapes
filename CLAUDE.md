@@ -32,9 +32,10 @@ src/metashapes/          # src-layout; imported as `metashapes`
       polygons.py    # RegularPolygon, Triangle, Star
       junctions.py   # Cross, TShape
       stripes.py     # Bar — 1D-infinite, spans the cell along one axis
+      rings.py       # Ring, RectRing, Frame, EllipseFrame — outline with one concentric hole
 
 src/sdflib/              # ALL SDF math lives here (one file per primitives file)
-  quads.py ovals.py polygons.py junctions.py stripes.py
+  quads.py ovals.py polygons.py junctions.py stripes.py rings.py
                      # <Name>SDF(params) -> f(x, y), in the shape's local (unrotated, centered) frame
 
 src/metashapes/
@@ -61,7 +62,7 @@ src/metashapes/
   adapters/
     shapely/
       dispatch.py    # shape_to_shapely() — isinstance dispatch entry point
-      quads.py ovals.py polygons.py junctions.py stripes.py   # per-primitive converters
+      quads.py ovals.py polygons.py junctions.py stripes.py rings.py   # per-primitive converters
       booleans.py transforms.py    # recursive converters for composite nodes
       helpers.py     # as_float(), round_corners(), remove_holes()
       raster.py      # shapely_to_numpy()
@@ -122,13 +123,14 @@ tests/
 - Several files exist as placeholders or are kept for future use — treat unfamiliar files carefully before modifying.
 - SDF convention: negative inside the shape, positive outside.
 - Shapes are `nn.Module` subclasses so parameters are differentiable by default.
-- All 12 primitives have both a Shapely converter (`dispatch.py`) and a sampler. Samplers register
+- All 16 primitives have both a Shapely converter (`dispatch.py`) and a sampler. Samplers register
   via `@register_shape_sampler` when their module is imported, so `SHAPE_SAMPLER_REGISTRY` — not
   `__all__` in `generators/samplers/__init__.py` — is the source of truth for what
   `SamplerSource` can emit (`Bar` only with `allow_infinite=True`, for unit cells).
 - `min_feature_size` uses **full** dimensions (e.g. Ellipse: min full axis, Egg: `min(width, height)`,
   Stadium: full width), matching how samplers compare against `config.min_feature_size`. Don't
-  return half-axes/radii — samplers would then emit shapes the generator rejects.
+  return half-axes/radii — samplers would then emit shapes the generator rejects. Shapes with a
+  hole (`rings.py`) use the smaller of the thinnest wall and the narrowest hole dimension.
 
 ## New Shape Primitive Addition
 
@@ -164,7 +166,7 @@ New shape primitives are added regularly. Follow this process every time.
   optimizer step doesn't need to keep them there itself. `shape_to_shapely()` calls
   `Shape.project_tree()` (projects every node, skipping ones without `_project`) before
   converting, since the converters read raw parameters. Every primitive in `quads.py`,
-  `stripes.py`, `junctions.py`, and `polygons.py` has one; `ovals.py` (`Ellipse`, `Egg`,
+  `stripes.py`, `junctions.py`, `polygons.py`, and `rings.py` has one; `ovals.py` (`Ellipse`, `Egg`,
   `Stadium`) is the current gap.
 - Dtype is **not** threaded through constructors — everything defaults to float32 at construction
   time, same as before. Getting a different dtype (e.g. float64) is the caller's job via
