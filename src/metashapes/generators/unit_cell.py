@@ -3,23 +3,18 @@
 
 from __future__ import annotations
 
-import math
 import random
 from dataclasses import asdict
 from datetime import datetime
-from typing import Iterator
 
-import torch
-from shapely.affinity import translate
-from shapely.geometry.base import BaseGeometry
-
+from metashapes.geometry import PeriodicIndex, infinite_axes
 from metashapes.lattice.basis import Lattice
 from metashapes.lattice.unit_cell import UnitCell
 from metashapes.shape.base import Shape
 
 from .config import UnitCellConfig
 from .placement import (
-    Rejected, check_feature_size, draw_atom, place, solid_geometry, too_close,
+    Rejected, check_feature_size, draw_atom, place, solid_geometry,
 )
 from .report import GenerationBatchResult, GenerationReport
 from .sites import Sites
@@ -27,65 +22,6 @@ from .sources import AtomSource, SamplerSource
 from .validator import UnitCellValidator
 
 __all__ = ["UnitCellGenerator"]
-
-
-class _PeriodicIndex:
-    """Shapes placed so far, with min-gap queries over all lattice images."""
-
-    def __init__(self, lattice: Lattice):
-        A = lattice.matrix.detach().to(torch.float64).cpu()
-        self._A = A.tolist()
-        self._inv = torch.linalg.inv(A).tolist()
-        # Range of lattice offsets searched along an axis on which a shape is
-        # infinite: any position there is equivalent, so one period is enough.
-        self._period = [abs(row[0]) + abs(row[1]) for row in self._A]
-        self._placed: list[tuple[BaseGeometry, tuple[bool, bool]]] = []
-
-    def insert(self, geom: BaseGeometry, infinite: tuple[bool, bool]) -> None:
-        self._placed.append((geom, infinite))
-
-    def conflicts(self, geom: BaseGeometry, infinite: tuple[bool, bool], min_gap: float) -> bool:
-        """True if ``geom`` is closer than ``min_gap`` to one of its own
-        images, or to a placed shape or any image of one."""
-        for ox, oy in self._offsets(geom, geom, infinite, infinite, min_gap):
-            if self._is_identity(ox, oy, infinite):
-                continue
-            if too_close(geom, translate(geom, ox, oy), min_gap):
-                return True
-        for other, other_inf in self._placed:
-            for ox, oy in self._offsets(geom, other, infinite, other_inf, min_gap):
-                if too_close(geom, translate(other, ox, oy), min_gap):
-                    return True
-        return False
-
-    def _is_identity(self, ox: float, oy: float, infinite: tuple[bool, bool]) -> bool:
-        """Does this offset map the shape onto itself? Besides the zero
-        offset, that is any shift along an axis on which it is infinite."""
-        return all(inf or abs(o) < 1e-6 * p
-                   for o, inf, p in zip((ox, oy), infinite, self._period))
-
-    def _offsets(self, a: BaseGeometry, b: BaseGeometry, a_inf, b_inf,
-                 pad: float) -> Iterator[tuple[float, float]]:
-        """Lattice offsets that bring ``b``'s bbox within ``pad`` of ``a``'s."""
-        ab, bb = a.bounds, b.bounds
-        box = []
-        for k in (0, 1):
-            if a_inf[k] or b_inf[k]:
-                box.append((-self._period[k], self._period[k]))
-            else:
-                tol = pad + 1e-9 * self._period[k]
-                box.append((ab[k] - bb[k + 2] - tol, ab[k + 2] - bb[k] + tol))
-        (x0, x1), (y0, y1) = box
-        ranges = []
-        for p, q in self._inv:
-            f = [p * x + q * y for x in (x0, x1) for y in (y0, y1)]
-            ranges.append(range(math.floor(min(f)), math.ceil(max(f)) + 1))
-        (a1x, a2x), (a1y, a2y) = self._A
-        for i in ranges[0]:
-            for j in ranges[1]:
-                ox, oy = i * a1x + j * a2x, i * a1y + j * a2y
-                if x0 <= ox <= x1 and y0 <= oy <= y1:
-                    yield ox, oy
 
 
 def _combine(shapes: list[Shape]) -> Shape:
@@ -227,7 +163,7 @@ class UnitCellGenerator:
             target_n = self._rng.randint(*cfg.num_shapes_range)
         has_target = target_n is not None or cfg.target_fill_fraction is not None
 
-        index = _PeriodicIndex(lattice)
+        index = PeriodicIndex(lattice)
         placed: list[Shape] = []
         area = 0.0
         # Summed areas are the fill only for finite shapes that don't overlap.
@@ -254,7 +190,7 @@ class UnitCellGenerator:
             reason = None
             for _ in range(tries):
                 try:
-                    atom, geom, atom_area, infinite = self._candidate(source, x, y, index)
+                    atom, geom, atom_area, infinite = self._candidate(source, x, y, lattice, index)
                 except Rejected as r:
                     reason = str(r)
                     rejections[reason] = rejections.get(reason, 0) + 1
@@ -298,11 +234,13 @@ class UnitCellGenerator:
             "rejections": rejections,
         }
 
-    def _candidate(self, source: AtomSource, x: float, y: float, index: _PeriodicIndex):
+    def _candidate(self, source: AtomSource, x: float, y: float, lattice: Lattice,
+                   index: PeriodicIndex):
         cfg = self.config
         placed = place(draw_atom(source, x, y, self._rng), x, y)
-        (x0, y0), (x1, y1) = placed.bounds()
-        infinite = (math.isinf(x0) or math.isinf(x1), math.isinf(y0) or math.isinf(y1))
+        infinite = infinite_axes(placed)
+        if any(infinite) and not lattice.is_rectangular:
+            raise Rejected("infinite_shape_needs_rectangular_lattice")
         check_feature_size(placed, cfg.min_feature_size)
         geom, area = solid_geometry(placed, cfg.min_shape_size)
         if cfg.min_gap is not None and index.conflicts(geom, infinite, cfg.min_gap):

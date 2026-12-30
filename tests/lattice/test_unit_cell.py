@@ -432,12 +432,22 @@ class TestOffsetsForRing:
         (i0, i1), (j0, j1) = cell._offsets_for(bar)
         assert all(math.isfinite(v) for v in (i0, i1, j0, j1))
 
-    def test_bar_offsets_finite_on_hexagonal_lattice_too(self):
-        lattice = Lattice.hexagonal(1.0, orientation="pointy")
-        bar = Bar(offset=torch.tensor(0.0), width=torch.tensor(0.3), axis="x")
-        cell = UnitCell(lattice, bar)
-        (i0, i1), (j0, j1) = cell._offsets_for(bar)
-        assert all(math.isfinite(v) for v in (i0, i1, j0, j1))
+    @pytest.mark.parametrize("axis", ["x", "y"])
+    @pytest.mark.parametrize("lattice", [
+        Lattice.hexagonal(1.0), Lattice.hexagonal(1.0, orientation="flat"),
+        Lattice([0.8, 0.6], [-0.6, 0.8]),       # rotated square
+    ])
+    def test_bar_needs_a_rectangular_lattice(self, lattice, axis):
+        from metashapes.shape.primitives.quads import Rectangle
+        bar = Bar(offset=0.0, width=0.3, axis=axis)
+        rect = Rectangle(center=[0.0, 0.0], size=[0.2, 0.2])
+        for scene in (bar, rect | bar, bar.translate(0.1, 0.1)):
+            with pytest.raises(ValueError, match="rectangular lattice"):
+                UnitCell(lattice, scene)
+        UnitCell(lattice, rect & bar)           # finite, so allowed
+
+    def test_bar_on_rectangular_lattice_with_swapped_vectors(self):
+        UnitCell(Lattice([0.0, 2.0], [1.0, 0.0]), Bar(offset=0.0, width=0.3))
 
     def test_mixed_infinite_and_wide_finite_union_covers_the_finite_branch(self):
         # Union(Bar, wide Rectangle): Union.bounds()'s componentwise

@@ -62,11 +62,18 @@ class UnitCell(nn.Module):
     lattice : Lattice
         Fixed in-plane periodicity.
     scene : Shape
-        The shape (usually a Union of primitives) to make periodic.
+        The shape (usually a Union of primitives) to make periodic. An
+        infinite scene (one with a ``Bar``) needs a rectangular lattice.
     """
 
     def __init__(self, lattice: Lattice, scene: Shape):
         super().__init__()
+        if not lattice.is_rectangular:
+            bounds = scene.bounds()
+            if not is_empty_bounds(bounds) and any(math.isinf(v) for p in bounds for v in p):
+                raise ValueError(
+                    "a scene with infinite extent (e.g. a Bar) needs a rectangular "
+                    "lattice, with one lattice vector along x and the other along y")
         self.lattice = lattice          # nn.Module -> auto-registered submodule
         self.scene = scene              # nn.Module -> auto-registered submodule
 

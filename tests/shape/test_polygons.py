@@ -5,6 +5,7 @@ import pytest
 import torch
 from metashapes.shape.primitives.polygons import RegularPolygon, Triangle, Star
 from .conftest import (
+    measured_width,
     assert_inside, assert_outside, assert_round_trip, assert_bounds_contain, sdf_at,
     assert_dtype_device_flow, assert_direct_call_dtype_promotion,
     assert_gradients_finite, assert_gradients_finite_at,
@@ -12,6 +13,13 @@ from .conftest import (
 
 
 class TestRegularPolygon:
+    @pytest.mark.parametrize("n", range(3, 9))
+    @pytest.mark.parametrize("rounding", [0.0, 0.5, 0.95])
+    def test_min_feature_size_is_measured_width(self, n, rounding):
+        r = rounding * 60.0 / (2.0 * math.tan(math.pi / n))
+        p = RegularPolygon(center=[0.0, 0.0], n=n, side_length=60.0, angle=7.0, corner_radius=r)
+        assert p.min_feature_size == pytest.approx(measured_width(p), rel=1e-5)
+
     # --- triangle ---------------------------------------------------------
 
     def test_triangle_center_inside(self):

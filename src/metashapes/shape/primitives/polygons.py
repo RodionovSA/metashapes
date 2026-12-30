@@ -92,6 +92,9 @@ class RegularPolygon(Shape):
 
     @property
     def min_feature_size(self) -> float:
+        """Width of the (possibly rounded) polygon: its smallest extent over
+        all directions. ``Triangle`` uses the smaller inscribed-circle
+        diameter instead, so the two differ for the same triangle."""
         self._project()
         pi = np.pi
         R = self.side_length.detach().item() / (2.0 * np.sin(pi / self.n))
@@ -100,7 +103,9 @@ class RegularPolygon(Shape):
         if self.n % 2 == 0:
             return 2.0 * a
 
-        return a * (1.0 + np.cos(pi / self.n))
+        # Side to opposite corner; rounding pulls the corner in.
+        r = self.corner_radius.detach().item()
+        return a + R - r * (R / a - 1.0)
 
 
 @register_shape("Triangle")
@@ -220,6 +225,8 @@ class Triangle(Shape):
 
     @property
     def min_feature_size(self) -> float:
+        """Diameter of the inscribed circle. This is stricter than the width
+        used by ``RegularPolygon`` and doesn't depend on ``corner_radius``."""
         self._project()
         return 2.0 * self._inradius().item()
 

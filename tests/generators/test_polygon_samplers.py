@@ -284,3 +284,17 @@ class TestStarSampler:
         _, y0, _, y1 = lattice_inner_bounds(lattice)
         for s in _samples(StarSampler, lattice):
             assert 2 * _scalar(s.outer_radius) <= (y1 - y0) + TOL
+
+
+# ---------------------------------------------------------------------------
+# RegularPolygon size limit
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("n", range(3, 9))
+def test_regular_polygon_reaches_the_feature_limit_but_not_below(n):
+    sampler = SHAPE_SAMPLER_REGISTRY["RegularPolygon"]
+    config = SamplerConfig(min_feature_size=1.0, fixed_shape_params={"RegularPolygon": {"n": n}})
+    rng = random.Random(0)
+    sizes = [sampler.sample(rng, LATTICES["square"], config).min_feature_size for _ in range(500)]
+    assert min(sizes) >= 1.0 - 1e-5
+    assert min(sizes) < 1.1

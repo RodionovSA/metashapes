@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from metashapes.geometry import feature_too_small
 from metashapes.lattice.basis import Lattice
 from metashapes.generators.registry import register_shape_sampler
 from metashapes.generators.samplers.base import ShapeSampler
@@ -78,7 +79,7 @@ class _HoledSampler(ShapeSampler):
                 shape = self.shape_class(center=(0.0, 0.0), **params)
             except ValueError:
                 continue    # the hole sticks out of the outer shape
-            if shape.min_feature_size < min_feature:
+            if feature_too_small(shape, min_feature):
                 continue
 
             dx, dy = shape.bounds()[1]

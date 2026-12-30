@@ -124,6 +124,13 @@ class Lattice(nn.Module):
     def cell_area(self) -> torch.Tensor:
         return torch.linalg.det(self.matrix).abs()
 
+    @property
+    def is_rectangular(self) -> bool:
+        """True if one lattice vector runs along x and the other along y."""
+        (a1x, a1y), (a2x, a2y) = self.a1.detach().tolist(), self.a2.detach().tolist()
+        tol = 1e-6 * max(abs(v) for v in (a1x, a1y, a2x, a2y))
+        return max(abs(a1y), abs(a2x)) <= tol or max(abs(a1x), abs(a2y)) <= tol
+
     # --- coordinate transforms ---------------------------------------
     def to_fractional(self, x: torch.Tensor, y: torch.Tensor):
         """Cartesian (x, y) -> fractional (f1, f2)."""

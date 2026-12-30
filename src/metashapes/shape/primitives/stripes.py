@@ -22,6 +22,7 @@ class Bar(Shape):
 
     The bar is unbounded along `axis` and has a finite thickness
     (`width`) in the perpendicular direction, centred at `offset`.
+    It can only be used in a `UnitCell` with a rectangular lattice.
 
     Parameters:
         offset: position of the bar centre along the *perpendicular* axis

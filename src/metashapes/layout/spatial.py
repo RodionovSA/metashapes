@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from shapely.geometry.base import BaseGeometry
 
-from metashapes.generators.placement import too_close
+from metashapes.geometry import too_close
 
 __all__ = ["GeometryHash"]
 

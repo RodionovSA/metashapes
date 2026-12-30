@@ -1,6 +1,8 @@
 # tests/layout/test_reference_layouts.py
 # Seeded layouts must stay the same across refactors. The reference file was
-# written before sites and sources became shared with unit cells.
+# written before sites and sources became shared with unit cells; the
+# "random_all_shapes" case was redone when RegularPolygonSampler began to draw
+# down to the true width limit.
 
 import json
 import math

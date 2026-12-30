@@ -151,3 +151,16 @@ def _assert_param_grads_finite(shape, param_names, context):
         assert torch.isfinite(p.grad).all(), (
             f"{name}.{pname} gradient has NaN/Inf at {context}: {p.grad}"
         )
+
+
+def measured_width(shape) -> float:
+    """Smallest extent of the outline over all directions."""
+    import numpy as np
+    from metashapes.adapters.shapely import shape_to_shapely
+    pts = np.array(shape_to_shapely(shape, tolerance=1e-6).exterior.coords)
+    # a convex polygon is narrowest perpendicular to one of its edges
+    edges = np.diff(pts, axis=0)
+    edges = edges[np.linalg.norm(edges, axis=1) > 0]
+    normals = np.stack([-edges[:, 1], edges[:, 0]]) / np.linalg.norm(edges, axis=1)
+    d = pts @ normals
+    return float((d.max(axis=0) - d.min(axis=0)).min())

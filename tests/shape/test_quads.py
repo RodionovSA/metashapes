@@ -5,6 +5,7 @@ import pytest
 import torch
 from metashapes.shape import Rectangle, ConvexQuad, IsoscelesTrapezoid
 from .conftest import (
+    measured_width,
     assert_inside, assert_outside, assert_round_trip, assert_bounds_contain, sdf_at,
     assert_dtype_device_flow, assert_direct_call_dtype_promotion,
     assert_gradients_finite, assert_gradients_finite_at,
@@ -224,12 +225,17 @@ class TestConvexQuad:
         q = ConvexQuad(center=[0.0, 0.0], u=[0.6, 0.0], v=[0.0, 0.15])
         assert q.min_feature_size == pytest.approx(0.3, abs=1e-5)
 
-    def test_min_feature_size_subtracts_twice_corner_radius(self):
-        u, v = [0.6, 0.0], [0.0, 0.15]
-        w0 = ConvexQuad(center=[0.0, 0.0], u=u, v=v, corner_radius=0.0).min_feature_size
-        r = 0.05
-        q = ConvexQuad(center=[0.0, 0.0], u=u, v=v, corner_radius=r)
-        assert q.min_feature_size == pytest.approx(w0 - 2 * r, abs=1e-5)
+    def test_min_feature_size_of_rounded_rectangle_is_unchanged(self):
+        # The parallel sides stay where they are, as for Rectangle.
+        q = ConvexQuad(center=[0.0, 0.0], u=[0.6, 0.0], v=[0.0, 0.15], corner_radius=0.05)
+        assert q.min_feature_size == pytest.approx(0.3, abs=1e-5)
+
+    @pytest.mark.parametrize("v", [[0.05, 0.35], [-0.05, -0.35]])
+    @pytest.mark.parametrize("r", [0.0, 0.05, 0.15])
+    def test_min_feature_size_matches_measured_width(self, v, r):
+        q = ConvexQuad(center=[0.0, 0.0], u=[0.4, 0.05], v=v,
+                       alpha=-0.4, beta=0.1, angle=20.0, corner_radius=r)
+        assert q.min_feature_size == pytest.approx(measured_width(q), rel=1e-4)
 
     def test_min_feature_size_matches_brute_force_directional_scan(self):
         # Independent ground truth: the textbook definition of polygon

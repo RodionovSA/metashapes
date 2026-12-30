@@ -12,6 +12,8 @@ from shapely.strtree import STRtree
 
 from metashapes.analysis import _bbox_size, _fill_holes, _leaf_shapes, _to_geom, _to_solid  # noqa: F401  (shared helpers)
 
+from metashapes.geometry import feature_too_small, too_close
+
 from .generator import LayoutValidator
 from .layout import Layout
 
@@ -161,28 +163,21 @@ class LayoutAnalyzer(LayoutValidator):
             out.append(f"clipped_feature: {m.n_clipped_features} atom(s) clipped to a "
                        "sliver narrower than the feature size")
         if self.min_feature_size is not None and m.min_feature_size is not None \
-                and m.min_feature_size < self.min_feature_size:
+                and any(feature_too_small(a, self.min_feature_size) for a in layout.shapes):
             out.append(f"min_feature_size {m.min_feature_size:.4g} < "
                        f"required {self.min_feature_size}")
         if self.min_gap is not None and m.min_gap is not None:
-            bad = m.min_gap < self.min_gap if self.min_gap > 0 else self._overlaps(layout)
-            if bad:
+            if m.min_gap <= self.min_gap and self._violates_gap(layout):
                 out.append(f"min_gap {m.min_gap:.4g} < required {self.min_gap}"
                            if self.min_gap > 0 else "overlap: atoms overlap (min_gap=0)")
         return out
 
-    @staticmethod
-    def _overlaps(layout: Layout) -> bool:
-        layout.project()
+    def _violates_gap(self, layout: Layout) -> bool:
+        """The generator's gap check, applied to a finished layout."""
         geoms = np.array([_to_geom(a) for a in layout.shapes], dtype=object)
-        if len(geoms) < 2:
-            return False
-        tree = STRtree(geoms)
-        src, dst = tree.query(geoms, predicate="overlaps")
-        if np.any(src != dst):
-            return True
-        src, dst = tree.query(geoms, predicate="contains")
-        return bool(np.any(src != dst))
+        src, dst = STRtree(geoms).query(geoms, predicate="dwithin", distance=self.min_gap)
+        return any(too_close(geoms[i], geoms[j], self.min_gap)
+                   for i, j in zip(src, dst) if i < j)
 
     def validate(self, layout: Layout) -> str | None:
         failures = self.check(layout)

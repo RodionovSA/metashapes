@@ -16,7 +16,6 @@ from metashapes.analysis import (
     UnitCellAnalyzer,
     _leaf_shapes,
     _compute_min_gap,
-    _skip_self_shift,
 )
 
 
@@ -371,26 +370,8 @@ class TestFindDuplicates:
 
 
 # ---------------------------------------------------------------------------
-# _skip_self_shift and _compute_min_gap
+# _compute_min_gap
 # ---------------------------------------------------------------------------
-
-class TestSkipSelfShift:
-    def test_finite_shape_not_skipped(self):
-        r = _rect()
-        assert not _skip_self_shift(r, 1.0, 0.0)
-        assert not _skip_self_shift(r, 0.0, 1.0)
-
-    def test_x_infinite_bar_skips_x_shift(self):
-        bar = Bar(offset=0.0, width=0.3, axis='x')
-        # Bar with axis='x' is infinite in x
-        assert _skip_self_shift(bar, 1.0, 0.0)   # x-component → skip
-        assert not _skip_self_shift(bar, 0.0, 1.0)  # y-only → don't skip
-
-    def test_y_infinite_bar_skips_y_shift(self):
-        bar = Bar(offset=0.0, width=0.3, axis='y')
-        assert not _skip_self_shift(bar, 1.0, 0.0)  # x-only → don't skip
-        assert _skip_self_shift(bar, 0.0, 1.0)   # y-component → skip
-
 
 class TestComputeMinGap:
     def test_no_shapes_returns_none(self):

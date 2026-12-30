@@ -9,6 +9,7 @@ from shapely.geometry.base import BaseGeometry
 
 from metashapes.adapters.shapely import remove_holes, shape_to_shapely
 from metashapes.generators.sources import AtomSource
+from metashapes.geometry import bbox_too_small, feature_too_small, infinite_axes
 from metashapes.shape.base import Shape, is_empty_bounds
 from metashapes.shape.transforms import Translate
 
@@ -39,10 +40,8 @@ def draw_atom(source: AtomSource, x: float, y: float, rng) -> Shape:
 
 
 def check_feature_size(shape: Shape, min_feature_size: float | None) -> None:
-    if min_feature_size is not None:
-        fs = shape.min_feature_size
-        if fs is not None and fs < min_feature_size:
-            raise Rejected("feature_too_small")
+    if min_feature_size is not None and feature_too_small(shape, min_feature_size):
+        raise Rejected("feature_too_small")
 
 
 def solid_geometry(shape: Shape, min_shape_size: float | None) -> tuple[BaseGeometry, float]:
@@ -52,16 +51,6 @@ def solid_geometry(shape: Shape, min_shape_size: float | None) -> tuple[BaseGeom
     """
     raw = shape_to_shapely(shape)
     geom = remove_holes(raw)
-    if min_shape_size is not None:
-        x0, y0, x1, y1 = geom.bounds
-        if x1 - x0 < min_shape_size or y1 - y0 < min_shape_size:
-            raise Rejected("shape_too_small")
+    if min_shape_size is not None and bbox_too_small(geom, min_shape_size, infinite_axes(shape)):
+        raise Rejected("shape_too_small")
     return geom, raw.area
-
-
-def too_close(a: BaseGeometry, b: BaseGeometry, min_gap: float) -> bool:
-    """True if two geometries violate ``min_gap``. ``min_gap=0`` allows
-    touching but not overlapping (positive-area intersection)."""
-    if min_gap > 0:
-        return a.distance(b) < min_gap
-    return a.intersects(b) and not a.touches(b)

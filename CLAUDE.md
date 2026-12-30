@@ -81,6 +81,8 @@ src/metashapes/
     cells.py         # shape_to_gdstk, unit_cell_to_cell, layout_to_cell (clip, dedupe, workers)
     assembly.py      # GDSAssembly — place layouts/arrays, footprints, check(), write_gds; save_gds
 
+  geometry.py        # Tolerant size/gap comparisons, PeriodicIndex (search over lattice images);
+                     # used by generators and analyzers so both reach the same verdict
   analysis.py        # UnitCellAnalyzer — fill factor, gap, feature size metrics
   transform.py       # OBSOLETE interop helpers (Shapely ↔ NumPy ↔ gdstk ↔ KLayout); kept, not used.
                      # Don't build on it or assume it is correct/fast — GDS export lives in gds/
@@ -93,6 +95,7 @@ tests/
   layout/            # Layout rendering, generation, analysis tests
   gds/               # GDS conversion, cells, assembly tests (skipped without gdstk)
   test_analysis.py   # UnitCellAnalyzer tests
+  test_geometry.py   # Size/gap limits, generator vs analyzer agreement
 ```
 
 ## Key Modules
@@ -131,6 +134,12 @@ tests/
   Stadium: full width), matching how samplers compare against `config.min_feature_size`. Don't
   return half-axes/radii — samplers would then emit shapes the generator rejects. Shapes with a
   hole (`rings.py`) use the smaller of the thinnest wall and the narrowest hole dimension.
+
+- Compare sizes and gaps with their limits through `geometry.py`, not with a bare `<`: float32
+  parameters make a value meant to equal the limit miss it slightly.
+- `RegularPolygon` and `ConvexQuad` report their width as `min_feature_size`; `Triangle` reports the
+  smaller inscribed-circle diameter on purpose.
+- `Bar` is only allowed on rectangular lattices; `UnitCell` raises otherwise.
 
 ## New Shape Primitive Addition
 

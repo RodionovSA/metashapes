@@ -295,15 +295,11 @@ class ConvexQuad(Shape):
         during optimization -- same as every other primitive's
         min_feature_size.
 
-        This is the polygon's *width* (the rotating-calipers quantity: for
-        each edge, the perpendicular distance from the farthest other
-        vertex to that edge's line; the width is the minimum of those over
-        all edges) -- the shortest edge length has no relationship to how
-        thin the shape actually gets (a long, thin sliver quad can have
-        long edges but a near-zero waist).
-        Rotation-invariant, so this uses the unrotated frame directly, like
-        `_max_corner_radius` in `__init__`. Rounding erodes a convex
-        shape's width by exactly `2 * corner_radius` in every direction.
+        This is the *width*: the smallest extent over all directions. For a
+        polygon it is reached perpendicular to an edge, between that edge and
+        the farthest vertex. Rounding moves the vertex inwards but leaves the
+        edges in place, so it narrows a quad only where a corner, not a
+        parallel edge, faces the edge.
         """
         self._project()
         cx = cy = 0.0  # width is translation-invariant; skip self.center
@@ -318,25 +314,28 @@ class ConvexQuad(Shape):
             (cx + (1.0 + a) * ux + (1.0 + b) * vx, cy + (1.0 + a) * uy + (1.0 + b) * vy),
             (cx - (1.0 + a) * ux + (1.0 + b) * vx, cy - (1.0 + a) * uy + (1.0 + b) * vy),
         ]
-        n = len(verts)
+        if sum(ax * by - bx * ay
+               for (ax, ay), (bx, by) in zip(verts, verts[1:] + verts[:1])) < 0:
+            verts.reverse()     # CCW, so the normals below point inwards
+        r = self.corner_radius.detach().item()
 
-        widths = []
-        for i in range(n):
-            ax, ay = verts[i]
-            bx, by = verts[(i + 1) % n]
+        normals = []
+        for (ax, ay), (bx, by) in zip(verts, verts[1:] + verts[:1]):
             ex, ey = bx - ax, by - ay
-            elen = math.hypot(ex, ey)
-            # __init__ already guarantees non-degenerate edges.
-            nx, ny = -ey / elen, ex / elen  # unit normal (either direction --
-                                             # only the |.| distance is used)
-            dists = [
-                abs((verts[j][0] - ax) * nx + (verts[j][1] - ay) * ny)
-                for j in range(n) if j != i and j != (i + 1) % n
-            ]
-            widths.append(max(dists))
+            elen = math.hypot(ex, ey)   # nonzero: __init__ rejects degenerate edges
+            normals.append((-ey / elen, ex / elen))
 
-        width = min(widths)
-        return max(0.0, width - 2.0 * self.corner_radius.detach().item())
+        # The rounded quad is the polygon of corner-arc centres grown by r.
+        centers = []
+        for i, (px, py) in enumerate(verts):
+            (mx, my), (nx, ny) = normals[i - 1], normals[i]
+            k = r / (1.0 + mx * nx + my * ny)
+            centers.append((px + k * (mx + nx), py + k * (my + ny)))
+
+        return r + min(
+            max((qx - ax) * nx + (qy - ay) * ny for qx, qy in centers)
+            for (ax, ay), (nx, ny) in zip(verts, normals)
+        )
 
 @register_shape("IsoscelesTrapezoid")
 class IsoscelesTrapezoid(Shape):

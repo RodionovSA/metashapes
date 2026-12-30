@@ -3,16 +3,17 @@
 
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Iterator
 
 import numpy as np
 
-from shapely.affinity import translate
 from shapely.geometry.base import BaseGeometry
 
+from metashapes.geometry import (
+    PeriodicIndex, bbox_too_small, feature_too_small, infinite_axes,
+)
 from metashapes.lattice.basis import Lattice
 from metashapes.lattice.unit_cell import UnitCell
 from metashapes.shape.base import Shape
@@ -109,7 +110,8 @@ class UnitCellAnalyzer:
     Parameters
     ----------
     min_gap : float, optional
-        Minimum allowed distance between shapes (and periodic images).
+        Minimum allowed distance between shapes (and periodic images);
+        ``0`` allows touching but not overlap.
     min_fill : float, optional
         Minimum allowed fill fraction (0–1).
     max_fill : float, optional
@@ -200,22 +202,25 @@ class UnitCellAnalyzer:
                 f"num_shapes {m.num_shapes} > max_num_shapes {self.max_num_shapes}"
             )
         if self.min_feature_size is not None and m.min_feature_size is not None:
-            if m.min_feature_size < self.min_feature_size:
+            if any(feature_too_small(s, self.min_feature_size) for s in _leaf_shapes(cell.scene)):
                 failures.append(
                     f"min_feature_size {m.min_feature_size:.4f} < "
                     f"required {self.min_feature_size}"
                 )
         if self.min_shape_size is not None:
-            for i, (w, h) in enumerate(m.shape_bbox_sizes):
-                if w < self.min_shape_size or h < self.min_shape_size:
+            for i, (leaf, (w, h)) in enumerate(
+                    zip(_leaf_shapes(cell.scene), m.shape_bbox_sizes)):
+                if min(w, h) < self.min_shape_size and bbox_too_small(
+                        _to_geom(leaf), self.min_shape_size, infinite_axes(leaf)):
                     failures.append(
                         f"shape {i} size ({w:.4f}, {h:.4f}) < "
                         f"min_shape_size {self.min_shape_size}"
                     )
         if self.min_gap is not None and m.min_gap is not None:
-            if m.min_gap <= self.min_gap:
+            if m.min_gap <= self.min_gap and _violates_gap(cell, self.min_gap):
                 failures.append(
-                    f"min_gap {m.min_gap:.4f} <= required {self.min_gap}"
+                    f"min_gap {m.min_gap:.4f} < required {self.min_gap}"
+                    if self.min_gap > 0 else "min_gap: shapes overlap (min_gap=0)"
                 )
 
         return failures
@@ -336,22 +341,11 @@ def _bbox_size(geom: BaseGeometry) -> tuple[float, float]:
     return (maxx - minx, maxy - miny)
 
 
-def _skip_self_shift(shape: Shape, ox: float, oy: float) -> bool:
-    """True if this periodic shift should be skipped for self-gap measurement.
-
-    A shape with infinite extent along an axis reaches the cell boundary in
-    that direction, so shifts with a component along that axis are skipped —
-    the periodic copies overlap and the zero-distance is not a real gap.
-    """
-    (x0, y0), (x1, y1) = shape.bounds()
-    eps = 1e-10
-    inf_x = not math.isfinite(x0) or not math.isfinite(x1)
-    inf_y = not math.isfinite(y0) or not math.isfinite(y1)
-    if inf_x and abs(ox) > eps:
-        return True
-    if inf_y and abs(oy) > eps:
-        return True
-    return False
+def _periodic_parts(shapes, geoms) -> Iterator[tuple[BaseGeometry, tuple[bool, bool]]]:
+    """(geometry, infinite axes) of every non-empty shape."""
+    for shape, geom in zip(shapes, geoms):
+        if not geom.is_empty:
+            yield geom, infinite_axes(shape)
 
 
 def _compute_min_gap(
@@ -361,40 +355,23 @@ def _compute_min_gap(
 ) -> float | None:
     """
     Minimum distance between any two shapes (or a shape and its own periodic
-    images), considering the 8 nearest periodic copies.
-
-    Shifts where a shape with infinite extent along a lattice direction would
-    trivially overlap its own copy are excluded, so a Bar's gap is measured
-    only in the perpendicular direction.
+    images), over all lattice copies. A Bar's images along its own axis are
+    the bar itself and don't count.
     """
-    if not geoms:
-        return None
-
-    # (i, j) lattice index pairs for the 8 nearest periodic images
-    neighbor_indices = [
-        (-1, -1), (-1, 0), (-1, 1),
-        ( 0, -1),           (0,  1),
-        ( 1, -1), ( 1, 0), ( 1, 1),
-    ]
-
+    index = PeriodicIndex(lattice)
     min_d = float("inf")
-
-    for i, (si, gi) in enumerate(zip(shapes, geoms)):
-        # shape vs its own periodic images
-        for ix, iy in neighbor_indices:
-            off = lattice.offset(ix, iy)
-            ox, oy = off[0].item(), off[1].item()
-            if _skip_self_shift(si, ox, oy):
-                continue
-            shifted = translate(gi, xoff=ox, yoff=oy)
-            min_d = min(min_d, gi.distance(shifted))
-
-        # shape vs every other shape and their periodic images
-        for gj in geoms[i + 1:]:
-            for ix, iy in neighbor_indices + [(0, 0)]:
-                off = lattice.offset(ix, iy)
-                ox, oy = off[0].item(), off[1].item()
-                shifted = translate(gj, xoff=ox, yoff=oy)
-                min_d = min(min_d, gi.distance(shifted))
-
+    for geom, infinite in _periodic_parts(shapes, geoms):
+        min_d = min(min_d, index.nearest(geom, infinite))
+        index.insert(geom, infinite)
     return min_d if min_d < float("inf") else None
+
+
+def _violates_gap(cell: UnitCell, min_gap: float) -> bool:
+    """The generator's gap check, applied to a finished cell."""
+    leaves = list(_leaf_shapes(cell.scene))
+    index = PeriodicIndex(cell.lattice)
+    for geom, infinite in _periodic_parts(leaves, [_to_geom(s) for s in leaves]):
+        if index.conflicts(geom, infinite, min_gap):
+            return True
+        index.insert(geom, infinite)
+    return False

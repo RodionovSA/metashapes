@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 
+from metashapes.geometry import feature_too_small
 from metashapes.lattice.basis import Lattice
 from metashapes.generators.registry import register_shape_sampler
 from metashapes.generators.samplers.base import ShapeSampler
@@ -48,7 +49,9 @@ class RegularPolygonSampler(ShapeSampler):
             cos_an = math.cos(math.pi / n)
 
             s_max = 2.0 * sin_an * max_r
-            s_min_feature = (2.0 * sin_an * min_feature / cos_an) if cos_an > 0 else 0.0
+            # RegularPolygon.min_feature_size is the width of the polygon.
+            width_per_R = 2.0 * cos_an if n % 2 == 0 else 1.0 + cos_an
+            s_min_feature = 2.0 * sin_an * min_feature / width_per_R
             s_min = max(min_size, s_min_feature, 1e-6)
 
             if s_min > s_max:
@@ -71,11 +74,16 @@ class RegularPolygonSampler(ShapeSampler):
             R = side_length / (2.0 * sin_an)
             apothem = R * cos_an
 
+            r_max = apothem
+            if n % 2:       # rounding narrows an odd polygon
+                r_max = min(r_max, (R + apothem - min_feature) / (R / apothem - 1.0))
+                r_max = max(r_max, 0.0)
+
             corner_radius = resolve_radius(
                 rng,
                 fixed_value=fixed['corner_radius'],
                 user_range=ranges['corner_radius'],
-                default_range=(0.0, apothem),
+                default_range=(0.0, r_max),
             )
             if corner_radius is None:
                 continue    # user range doesn't fit this draw
@@ -91,13 +99,16 @@ class RegularPolygonSampler(ShapeSampler):
                 y_bounds=(y0 + R, y1 - R),
             )
 
-            return RegularPolygon(
+            shape = RegularPolygon(
                 center=(cx, cy),
                 n=n,
                 side_length=side_length,
                 angle=angle,
                 corner_radius=corner_radius,
             )
+            if feature_too_small(shape, min_feature):
+                continue    # fixed parameters too small for min_feature_size
+            return shape
 
         raise RuntimeError("regular_polygon_too_large_for_canvas")
 
@@ -161,7 +172,7 @@ class TriangleSampler(ShapeSampler):
 
             # Triangle.min_feature_size is the inscribed-circle diameter;
             # a long base alone doesn't stop a sliver triangle.
-            if 2.0 * inradius < min_feature:
+            if 2.0 * inradius < min_feature * (1.0 - 1e-6):
                 continue
 
             corner_radius = resolve_radius(
@@ -273,7 +284,7 @@ class StarSampler(ShapeSampler):
 
             if inner_radius <= 0 or inner_radius >= outer_radius:
                 continue
-            if 2.0 * inner_radius * math.sin(an) < min_feature:
+            if 2.0 * inner_radius * math.sin(an) < min_feature * (1.0 - 1e-6):
                 continue    # a fixed inner_radius too small for min_feature_size
 
             angle = resolve_param(

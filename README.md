@@ -74,7 +74,7 @@ batch = gen.generate(Lattice.rectangular(400, 400))
 cells = batch.unit_cells  # list[UnitCell]
 ```
 
-`min_gap` also applies to periodic images. `None` (the default) lets shapes overlap and merge; `0.0` allows touching only. To use the infinite `Bar`, pass `allow_infinite=True` to the source.
+`min_gap` also applies to periodic images. `None` (the default) lets shapes overlap and merge; `0.0` allows touching only. To use the infinite `Bar`, pass `allow_infinite=True` to the source; it needs a rectangular lattice.
 
 Deterministic cells, here swept over a parameter grid:
 
